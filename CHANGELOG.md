@@ -1,7 +1,18 @@
 # Changelog
 
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
-Older versions are summarised in ARCHITECTURE.md §13.
+Versions before 1.2.5 are in the table at the end.
+
+## 1.2.6 - 2026-12-24
+
+- **New: `vault_check`** (03:58, after the backup): Syncthing conflict copies anywhere in the vault, and data files that are broken or missing. One Telegram message and one phone card with file names only; nothing found, nothing sent. Options `exclude`, `notify`, `location_file`. It only reads the vault.
+- **Removed: Pulse** (`pulse_watch`, `pulse_rollup`, `kronos pulse-fixture`, `kronos run --sandbox`, the `# Pulse` block in the briefing, paths `pulse` and `daily_logs`). Files in `logs/pulse/` stay.
+- **Removed: `untitled_import`.** `inbox/note.md` stays and is still never archived.
+- **Removed: `maps_import`, `maps_export`** (paths `maps_inbox` and `locations`, group `places`): Natlas 1.0.4 does this. `data/location.md` is untouched.
+- **Timings:** `watch_domains` Mondays 11:35; `kshan_weather` hourly from 05:20 to 23:20 (and at start and on a new location); `kshan_events` when `logs/kshan/events.md` changes, with a backup at :17; `calendar_sync` also at 13:15; `restarted` only after a host reboot.
+- Scheduler: a queued run whose watched file changes while it waits is put off until the file has been quiet for one tick (10 s).
+- Natlas shows weekly and hour-range schedules in words (`Mon 11:35`, `hourly at :20, 05:20–23:20`).
+- Go 1.27. The unstable test `TestSubmitAndHooks` waits for the scheduler to stop before its temp folder is removed.
 
 ## 1.2.5 - 2026-12-24
 
@@ -13,3 +24,16 @@ Older versions are summarised in ARCHITECTURE.md §13.
 - **Docker:** `compose.yml` (replaces docker-compose.yml), image `kronos:local`, version from the new `VERSION` file, shorter `.env` names: `KRONOS_LAT`, `KRONOS_LON`, `KRONOS_PLACE`, `KRONOS_CITY` (were `KRONOS_WEATHER_LAT/LON/PLACE`, `KRONOS_GOLD_CITY`).
 - **Checks:** `kronos check` (config, jobs, writable folders, token, personal values, Natlas plugin, jobs.md/runs.md); `kronos natlas-plugin` prints the plugin; `tools/check-public.sh` (CI) blocks tracked secrets, host paths, tokens and the words in your gitignored `.public-deny`; CI checks VERSION ↔ CHANGELOG.
 - Scheduler: run requests (`Submit`), run hooks with a per-run log tail and ok/skip/fail outcome.
+
+## Before 1.2.5
+
+| Version | Change |
+|---|---|
+| 1.0 | Taskmaster port; outbox; calendar_sync; health site nss theme |
+| 1.1.0 | Pulse (pulse_watch, pulse_rollup, briefing block) |
+| 1.1.1 | Pulse test tooling: pulse-fixture, `--now`, `--rahi-path` |
+| 1.1.2 | Monitors (watch_rewards, watch_gold, watch_domains), `skip_if_busy` |
+| 1.2.1 | Modules (Pulse jobs moved into `internal/pulse`), health site via `.env KRONOS_HEALTH_SITE`, schedule plan, docs folded in here |
+| 1.2.2 | Kshan replaces RahiOS: module `internal/kshan` (kshan_weather from Kshan's location.md with a skip rule, kshan_events), `Ctx.Reason`, phone paths as config (`daily_logs`, `phone_inbox`, `kshan_events` + `_old` fallbacks), Pulse files → `paths.pulse`, notify channel `kshan`, `run_at_start`, `--sandbox` |
+| 1.2.3 | `watch_gold`: cleartax answered HTTP 410 (and its page was stale), so sources are now a list tried in order (Angel One, Groww, cleartax); pattern accepts "22K" and "22 karat"; `source` stored, a site change is not a price alert |
+| 1.2.4 | Module `internal/backup` (`notes_backup`, replaces the old notesctl tar backup and the interim script job; `.env KRONOS_BACKUP` → `/data/backups`); `${KRONOS_*}` values in kronos.yml from .env, so the weather fallback place and the gold city left the repo (`KRONOS_WEATHER_LAT/LON/PLACE`, `KRONOS_GOLD_CITY`; no built-in place or city; weather `timezone` default `auto`); kronos.yml.example in run order, `kshan_events` :15/:45 → :17/:47 (no shared minutes but 05:40); data races fixed (scheduler `next`, command output writer; calendar test zone); tests use neutral places; image adds `tzdata` for script jobs |

@@ -10,7 +10,7 @@
 #   schedule:     "m h dom mon dow" (5-field cron, container local time)
 #                 | @startup (each start) | @daemon (kept running) | @manual (on request only)
 #   title:        short name in Natlas (default: the job name)
-#   group:        Natlas section: start, nightly, morning, monitors, phone, places
+#   group:        Natlas section: start, nightly, morning, monitors, phone
 #   description:  one line, shown in logs, `kronos list` and Natlas
 #   natlas:       run (Run + Dry run from Natlas) | dry (Dry run only; a real run is refused) | off; default natlas.default
 #   enabled:      false to switch a job off without deleting it
@@ -42,17 +42,13 @@ paths:
   subscriptions: data/subscription.md
   calendar: data/calendar.md            # Google Calendar copy (calendar_sync writes)
   calendar_local: data/calendar-local.md  # your own entries (Natlas "My calendar")
-  locations: data/location.md           # saved places (Kshan, Natlas, maps_import)
   inbox: inbox
   archive: archive
   daily: inbox/daily.md                 # the agenda (daily_update → nimo_briefing)
   finance_inbox: data/finance/inbox     # Arthik's inbox: Kronos writes kronos.md there
-  natlas: data/kronos                   # Natlas tab: jobs.md, runs.md; location.kml
-  maps_inbox: data/kronos/inbox/maps    # drop Google Takeout files here (maps_import)
-  daily_logs: logs/kshan/daily          # Kshan's daily logs (Pulse reads; Kronos never writes)
-  phone_inbox: logs/kshan/inbox         # messages for the phone (Pulse nudges, monitors)
+  natlas: data/kronos                   # Natlas tab: jobs.md, runs.md, plugin.yml
+  phone_inbox: logs/kshan/inbox         # messages for the phone (monitors, vault_check)
   kshan_events: logs/kshan/events.md    # Kshan's `e` drafts → event.md (kshan_events)
-  pulse: logs/pulse                     # Pulse's own files: goals.md, baseline.md, state/, weekly/, monthly/
   watch: logs/watch                     # monitors (watch_*): last values, failure counts
 
 settings:
@@ -79,14 +75,14 @@ jobs:
 # Jobs are listed in the order they run: start, the day's jobs by time, then the hourly lanes.
 # Kronos runs one job at a time; when two are due in the same minute the one listed first
 # goes first. No two jobs share a minute.
-#   start   restarted (+ kshan_weather, run_at_start)
-#   02:05 untitled_import   02:15 inbox_archive          02:25 event_archive
+#   start   restarted (notice only after a host reboot) (+ kshan_weather, run_at_start)
+#   02:15 inbox_archive     02:25 event_archive
 #   02:35 subscription_update → 02:45 arthik_subscriptions → 02:55 event_update
-#   03:15 calendar_sync     03:35 daily_update           03:45 archive_rollover (1 Jan)
-#   03:55 notes_backup      04:25 maps_import (+ on drop)  04:35 maps_export (+ on change)
-#   05:40 nimo_briefing (after pulse_rollup 05:10)
-#   11:15 watch_gold        11:35 watch_domains          09:40 / 15:40 / 21:40 watch_rewards
-#   hourly lanes: :00/:30 pulse_watch (08–22), :10 pulse_rollup, :17/:47 kshan_events, :20 kshan_weather
+#   03:15 calendar_sync (+ 13:15)  03:35 daily_update           03:45 archive_rollover (1 Jan)
+#   03:55 notes_backup → 03:58 vault_check (waits for the backup)
+#   05:40 nimo_briefing
+#   11:15 watch_gold        Mon 11:35 watch_domains      09:40 / 15:40 / 21:40 watch_rewards
+#   hourly lanes: :17 kshan_events (+ on change), :20 kshan_weather (05:20–23:20, + on change)
 
   # ── At start ──
 
@@ -94,19 +90,11 @@ jobs:
     schedule: "@startup"
     title: Kronos started
     group: start
-    description: "Telegram notice that Kronos started, with host uptime (tells a reboot from a restart) and RAM."
+    description: "Telegram notice when Kronos starts after a host reboot (host up for less than 10 minutes), with uptime and RAM."
     natlas: off
     options: { label: Nimory }
 
   # ── Nightly: vault maintenance, 10 min apart in dependency order ──
-
-  untitled_import:
-    schedule: "5 2 * * *"
-    title: Merge untitled notes
-    group: nightly
-    description: "Appends every *untitled* inbox file to note.md under a dated heading, then deletes the originals."
-    natlas: dry
-    options: { note_file: note.md }
 
   inbox_archive:
     schedule: "15 2 * * *"
@@ -147,7 +135,7 @@ jobs:
     options: { purge_after_days: 365 }
 
   calendar_sync:
-    schedule: "15 3 * * *"
+    schedule: "15 3,13 * * *"
     title: Google Calendar sync
     group: nightly
     description: "Copies every visible Google Calendar (events, birthdays, holidays) into calendar.md, 7 days back to a year ahead."
@@ -175,23 +163,13 @@ jobs:
     description: "Packs the whole vault into notes_YYYYMMDD_HHMMSS.tar.gz in the backups folder, checks it, deletes archives older than 30 days."
     options: { prefix: notes, keep_days: 30, exclude: [] }
 
-  # ── Places (Google Takeout ⇄ location.md) ──
-
-  maps_import:
-    schedule: "25 4 * * *"
-    watch: [data/kronos/inbox/maps]
-    title: Import saved places
-    group: places
-    description: "Google Takeout files dropped into data/kronos/inbox/maps become new places in location.md (no duplicates, no ids)."
-    options: { dedupe_m: 100, types: {}, settle_s: 60, notify: true }
-
-  maps_export:
-    schedule: "35 4 * * *"
-    watch: [data/location.md]
-    title: Export places to KML
-    group: places
-    description: "Writes location.md as data/kronos/location.kml (one folder per type) for Google My Maps or Organic Maps."
-    # options: { file: data/kronos/location.kml }
+  vault_check:
+    schedule: "58 3 * * *"
+    title: Vault check
+    group: nightly
+    description: "After the backup: finds Syncthing conflict copies and data files that are broken or missing. Only reads; reports file names."
+    natlas: run
+    options: { exclude: [], notify: [telegram, phone], location_file: data/location.md }
 
   # ── Morning ──
 
@@ -199,7 +177,7 @@ jobs:
     schedule: "40 5 * * *"
     title: Morning briefing
     group: morning
-    description: "Sends the agenda (plus Pulse's brief) to Omnimo, which posts it on Telegram with Nimo's commentary."
+    description: "Sends the agenda to Omnimo, which posts it on Telegram with Nimo's commentary."
 
   # ── Monitors: told only when something changes ──
   # State: paths.watch/<name>.yml. Common options: notify [telegram, kshan], fail_after 3, timeout_s 30.
@@ -228,7 +206,7 @@ jobs:
       notify: [telegram, kshan]
 
   watch_domains:
-    schedule: "35 11 * * *"
+    schedule: "35 11 * * 1"
     catch_up: false
     timeout: 300
     title: Domain prices
@@ -236,23 +214,11 @@ jobs:
     description: "Cheapest registrar per TLD (transfer + first renewal) from domainoffer.net and tld-list.com."
     options: { tlds: [ar], rank_by: total, top: 1, sources: [domainoffer, tld-list], max_pages: 5, notify: [telegram, kshan] }
 
-  # ── Phone (Kshan) lanes, every hour ──
-
-  pulse_watch:
-    schedule: "*/30 8-22 * * *"
-    title: Pulse check-in
-    group: phone
-    description: "Pulse: snapshot of today's phone log; nudges an app past its usual and steps unlikely to finish."
-
-  pulse_rollup:
-    schedule: "10 * * * *"
-    title: Pulse rollup
-    group: phone
-    description: "Pulse: final phone days → baselines, goals, warnings, weekly/monthly reports and the briefing lines."
-    # options: { briefing_at: '05:40' }   # default: nimo_briefing's time
+  # ── Phone (Kshan): on change and hourly ──
 
   kshan_events:
-    schedule: "17,47 * * * *"
+    schedule: "17 * * * *"                  # backup; the watch does the work
+    watch: [logs/kshan/events.md]
     catch_up: false
     title: Phone event drafts
     group: phone
@@ -260,7 +226,7 @@ jobs:
     options: { max_age_days: 30 }
 
   kshan_weather:
-    schedule: "20 * * * *"
+    schedule: "20 5-23 * * *"
     run_at_start: true
     watch: [logs/kshan/weather/location.md]
     catch_up: false

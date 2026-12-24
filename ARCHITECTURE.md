@@ -2,13 +2,13 @@
 
 > Complete reference for the code: every file, job, data contract and rule, and (§14) every function.
 > Share this file (plus only the files being changed) instead of the full source.
-> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-24 (v1.2.5: Natlas integration, places, calendar-local, health site retired).
+> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-24 (v1.2.6: vault_check, new timings, fewer jobs).
 
 ---
 
 ## 1. Context
 
-Kronos is the time-driven half of the Nimory homelab: nightly maintenance of the notes vault's data files, the agenda, the morning briefing, a backup, the Pulse coach, the phone's weather and events, saved places and a few web monitors. It replaced **Taskmaster** (Python) with a 1:1 port in Go — same job names, rules, order and log messages (see §11).
+Kronos is the time-driven half of the Nimory homelab: nightly maintenance of the notes vault's data files, the agenda, the morning briefing, a backup, a check of the vault, the phone's weather and events, and a few web monitors. It replaced **Taskmaster** (Python) with a 1:1 port in Go — same job names, rules, order and log messages (see §11).
 
 | Project | Role | Shares with Kronos |
 |---|---|---|
@@ -26,14 +26,12 @@ Host: a small Debian box with Docker Compose. Repo: `gitlab.com/niharokz/kronos`
 
 ## 2. Modules
 
-Kronos is a small core plus six job modules and one integration. A module is one Go package that registers its own jobs in `init()`; `cmd/kronos/main.go` imports each one (`_ "…/internal/<module>"`). Modules never import each other, except `jobs → pulse` (the briefing appends Pulse's brief).
+Kronos is a small core plus four job modules and one integration. A module is one Go package that registers its own jobs in `init()`; `cmd/kronos/main.go` imports each one (`_ "…/internal/<module>"`). Modules never import each other, except `jobs → kshan` (vault_check uses its parsers).
 
 | Module | Package | Jobs | Data | External calls |
 |---|---|---|---|---|
-| **Vault jobs** | `internal/jobs` | `restarted`, `untitled_import`, `inbox_archive`, `event_archive`, `subscription_update`, `arthik_subscriptions`, `event_update`, `calendar_sync`, `daily_update`, `archive_rollover`, `nimo_briefing` | `data/`, `inbox/`, `archive/` | Google Calendar API only |
+| **Vault jobs** | `internal/jobs` | `restarted`, `inbox_archive`, `event_archive`, `subscription_update`, `arthik_subscriptions`, `event_update`, `calendar_sync`, `daily_update`, `archive_rollover`, `vault_check`, `nimo_briefing` | `data/`, `inbox/`, `archive/` | Google Calendar API only |
 | **Backup** | `internal/backup` | `notes_backup` | reads the vault, writes `/data/backups` (`.env KRONOS_BACKUP`) | none |
-| **Places** | `internal/maps` | `maps_import`, `maps_export` | `data/kronos/inbox/maps/` → `data/location.md` → `data/kronos/location.kml` | none |
-| **Pulse** | `internal/pulse` | `pulse_watch`, `pulse_rollup` | `logs/pulse` (own), reads `logs/kshan/daily`, writes `logs/kshan/inbox` | none |
 | **Kshan** | `internal/kshan` | `kshan_weather`, `kshan_events` | `logs/kshan/weather/`, `logs/kshan/events.md` → `data/event.md` | api.open-meteo.com |
 | **Monitors** | `internal/watch` | `watch_rewards`, `watch_gold`, `watch_domains` | `logs/watch` | the watched sites |
 | **Natlas bridge** (not jobs) | `internal/natlas` + `integrations/natlas` | — | `data/kronos/jobs.md`, `runs.md`, `plugin.yml`; `logs/kronos/natlas_runs.json`, `runs_YYYYMM.md` | none |
@@ -51,7 +49,7 @@ VERSION                      X.Y.Z — the one version (binary `kronos version`,
 CHANGELOG.md                 changes per version (CI checks VERSION has a section)
 .env.example                 template for .env: NOTE_PATH, KRONOS_BACKUP, PUID, PGID, TZ, KRONOS_LAT/LON/PLACE, KRONOS_CITY (no secrets)
 compose.yml                  one service `kronos`, image kronos:local, no ports; mounts, hardening; host values from .env
-Dockerfile                   golang:1.23-alpine build (vet + test + build, version from VERSION) → alpine:3.20 + ca-certificates + tzdata, USER 1000
+Dockerfile                   golang:1.27-alpine build (vet + test + build, version from VERSION) → alpine:3.20 + ca-certificates + tzdata, USER 1000
 kronos.yml.example           every job in run order with title, group, Natlas mode, every option default (copy to kronos.yml, gitignored)
 .gitlab-ci.yml               gofmt, go mod verify, vet, test, VERSION ↔ CHANGELOG, tools/check-public.sh, build
 .gitignore / .dockerignore   secrets, personal config, .public-deny, patches, build output, editor clutter
@@ -69,10 +67,9 @@ integrations/natlas/
   embed.go                   PluginYML (embedded for `kronos check` / `kronos natlas-plugin`)
 
 cmd/kronos/
-  main.go                    CLI: serve | run <job> [--dry-run] [--now] [--sandbox] | list | next [n] | health | check | jobs | natlas-plugin | notify | version
+  main.go                    CLI: serve | run <job> [--dry-run] [--now] | list | next [n] | health | check | jobs | natlas-plugin | notify | version
   check.go                   kronos check: config, jobs, writable folders, token, personal values, plugin.yml, jobs.md/runs.md
-  fixture.go                 CLI: pulse-fixture (flags → pulse/fixture.Options)
-  main_test.go               test flags (--now/--sandbox rules), fixture flags
+  main_test.go               test flags (--now rules)
 
 internal/config/
   config.go                  kronos.yml → Config{Paths (absolute; relative → under vault), Settings, Natlas, Jobs (ordered)}; defaultPaths;
@@ -83,14 +80,14 @@ internal/config/
 internal/scheduler/
   scheduler.go               kinds (cron/@startup/@daemon/@manual), queue + one worker, catch-up, skip_if_busy, run_at_start,
                              file watches, daemons, shutdown; Submit/Busy/NextRun/Scheduled (Natlas); Hooks (Ready, JobStarted, JobFinished)
-  run.go                     Execute/ExecuteWith (Options{DryRun, Now, Sandbox, Reason}): timeout, panic recovery,
+  run.go                     Execute/ExecuteWith (Options{DryRun, Now, Reason}): timeout, panic recovery,
                              command jobs (env, exit code, stderr tail); Alert (FAIL → outbox alert)
   tail.go                    Tail: the last 40 log lines of one run + its outcome (ok/skip/fail, summary)
-  scheduler_test.go          outcomes, command env, bad jobs, catch-up order, Prev, watch debounce, skip_if_busy, run_at_start, Submit/hooks, Tail
+  scheduler_test.go          outcomes, command env, bad jobs, catch-up order, Prev, watch debounce, put off while a file changes, own writes, change during another job, skip_if_busy, run_at_start, Submit/hooks, Tail
 
 internal/job/
-  job.go                     Register/Lookup/Names; Ctx{Now, Today, DryRun, Sandbox, Reason, Cfg, Job, Log, Out}:
-                             Path/OptionalPath/VaultFile, options, Notify, WriteFile/AppendFile/Move/Remove/MkdirAll (dry-run aware)
+  job.go                     Register/Lookup/Names; Ctx{Now, Today, DryRun, Reason, Cfg, Job, Log, Out}:
+                             Path/OptionalPath/VaultFile, options, Notify, PhoneInbox, WriteFile/AppendFile/Move/Remove/MkdirAll (dry-run aware)
   log.go                     Logger: "[ts] [LEVEL] [job] msg" to stdout + logs/kronos/kronos_YYYYMM.log
   diff.go                    unified-style diff printed by dry runs
 
@@ -99,7 +96,7 @@ internal/store/
                              Get/Set/Delete/Has, Str/Date/Quoted/Seq/Int, Field/Scalar/IsNull, DateOf/IntOf/Equals/Truthy/Copy
   pyyaml.go                  PyYAML-safe values: Text (quotes what YAML 1.1 would misread), Number, Bool, Lines (literal block), PyImplicit
   pystr.go                   Python-equal text: PyStr/PyRepr/PyFloat/PyHTMLEscape
-  files.go                   AtomicWrite(Perm) (tmp + fsync + rename), UniquePath (name_1.md …)
+  files.go                   AtomicWrite(Perm) (tmp + fsync + rename), UniquePath (name_1.md …), Excluded (exclude: patterns)
   store_test.go, pyyaml_test.go
 
 internal/dates/              Today/Format/ParseISO/ParseTimestamp, AddMonths/AddYears (anchor), Rule, Advance/RollForward, AnchorDay
@@ -109,8 +106,7 @@ internal/state/              state.json: Load, Record(last_run, status, last_ok,
 internal/jobs/               module "vault jobs" — one file per job (+ its _test.go)
   doc.go                     package rules (how to add/remove a job)
   helpers.go                 shared by event/subscription jobs: pyGet, isOneTime/isActive, rule anchors, slugify, file checks
-  restarted.go               @startup notice: uptime, RAM
-  untitled_import.go         inbox/*untitled* → note.md
+  restarted.go               @startup notice after a host reboot: uptime, RAM
   inbox_archive.go           old inbox files → archive/
   event_archive.go           closed one-time events → event.md.bck
   subscription_update.go     roll due dates, due-today → pending event
@@ -119,19 +115,12 @@ internal/jobs/               module "vault jobs" — one file per job (+ its _te
   calendar_sync.go           Google Calendar → calendar.md (OAuth refresh, categories)
   daily_update.go            agenda → inbox/daily.md (events, subscriptions, calendar.md, calendar-local.md)
   archive_rollover.go        archive files → archive/<year-1>/ (1 Jan)
-  nimo_briefing.go           daily.md (+ Pulse brief) → outbox briefing
+  nimo_briefing.go           daily.md → outbox briefing
+  vault_check.go             conflict copies, broken or missing data files → notice + phone card (§6.8)
   jobs_test.go               shared test helpers (TestMain fixes the zone; testCtx, put, eventByID)
-  registry_test.go           registered jobs (all modules) == jobs in kronos.yml.example
+  registry_test.go           registered jobs (all modules) == jobs in kronos.yml.example; the 17 jobs, their schedules and groups
 
 internal/backup/             module "backup" (§6.11): doc.go, backup.go (notes_backup), backup_test.go
-
-internal/maps/               module "places" (§6.13)
-  doc.go                     file roles, Takeout background
-  takeout.go                 readTakeout: Saved Places.json (GeoJSON, old and new keys), list CSVs, a Takeout zip; coordinates from links
-  places.go                  location.md: readPlaces (layout, last-key check), known (name + distance), withAppended (append-only), placeYAML
-  import.go                  maps_import: inbox → location.md, done/ and failed/, notice
-  export.go                  maps_export: location.md → KML, written only on change
-  maps_test.go               zip import, dedupe, layout kept, no ids, failed/settle/dry run, append styles, link coordinates, KML
 
 internal/natlas/             the Natlas bridge (§6.12)
   doc.go                     file roles and the write rules
@@ -144,7 +133,6 @@ internal/natlas/             the Natlas bridge (§6.12)
   bridge_test.go             round trip, every refusal, busy/limits, hold, parse failure, re-apply after overwrite, trim, conflicts, restart, jobs.md writes, Human, Redact
   contract_test.go           shipped plugin.yml matches the contract; mistakes are caught
 
-internal/pulse/              module "pulse" (§6.8): day, goals, baseline, dirs, intraday, messages, rollup, brief, files, job, job_watch, job_rollup, fixture/
 internal/kshan/              module "kshan" (§6.10): weather.go, events.go, when.go (+ testdata/)
 internal/watch/              module "monitors" (§6.9): watch.go, client.go, rewards.go, gold.go, domains.go
 ```
@@ -157,7 +145,7 @@ Dependencies: `gopkg.in/yaml.v3` (via its GitHub mirror — `replace` in go.mod)
 
 | Item | Value |
 |---|---|
-| Image | `kronos:local`, multi-stage: `golang:1.23-alpine` (runs `go vet` + `go test`) → `alpine:3.20` + `ca-certificates` + `tzdata`; static binary `/app/kronos` (~8 MB), on `PATH`; version from `VERSION` |
+| Image | `kronos:local`, multi-stage: `golang:1.27-alpine` (runs `go vet` + `go test`) → `alpine:3.20` + `ca-certificates` + `tzdata`; static binary `/app/kronos` (~8 MB), on `PATH`; version from `VERSION` |
 | Command | `kronos serve` |
 | User / hardening | `.env` `PUID:PGID` (image default `USER 1000:1000`), `init: true`, `read_only: true` + tmpfs `/tmp` (16 MB), `cap_drop: [ALL]`, `no-new-privileges`, `pids_limit: 256`, `mem_limit: 256m`, `stop_grace_period: 1m` |
 | TZ | `.env` `TZ` (default UTC); zone data compiled in (`time/tzdata`) |
@@ -185,15 +173,12 @@ CI (`.gitlab-ci.yml`): `gofmt -l` empty, `go mod verify`, `go vet`, `go test`, a
 | `events`, `event_backup` | `data/event.md`, `data/event.md.bck` | event jobs, subscription_update, daily_update, kshan_events |
 | `subscriptions` | `data/subscription.md` | subscription jobs, daily_update |
 | `calendar`, `calendar_local` | `data/calendar.md`, `data/calendar-local.md` | calendar_sync (writes calendar.md); daily_update (reads both) |
-| `locations` | `data/location.md` | maps_import (appends), maps_export |
 | `inbox`, `archive`, `daily` | `inbox`, `archive`, `inbox/daily.md` | inbox jobs, agenda, briefing |
 | `finance_inbox` | `data/finance/inbox` | arthik_subscriptions |
-| `natlas` | `data/kronos` | jobs.md, runs.md (§6.12); location.kml |
-| `maps_inbox` | `data/kronos/inbox/maps` | maps_import |
-| `pulse` | `logs/pulse` | Pulse's own files; nimo_briefing (brief) |
-| `daily_logs`, `phone_inbox`, `kshan_events` | `logs/kshan/daily`, `logs/kshan/inbox`, `logs/kshan/events.md` | Pulse, monitors (phone inbox), kshan_events |
+| `natlas` | `data/kronos` | jobs.md, runs.md, plugin.yml (§6.12) |
+| `phone_inbox`, `kshan_events` | `logs/kshan/inbox`, `logs/kshan/events.md` | monitors and vault_check (phone inbox), kshan_events |
 | `watch` | `logs/watch` | monitors |
-| `daily_logs_old`, `phone_inbox_old`, `kshan_events_old` | not set (RahiOS fallbacks, read only when set) | Pulse, kshan_events |
+| `kshan_events_old` | not set (RahiOS fallback, read only when set) | kshan_events |
 
 Every path is also exported to command jobs as `KRONOS_<KEY>`.
 
@@ -209,14 +194,14 @@ Every path is also exported to command jobs as `KRONOS_<KEY>`.
 - **Hooks** (`SetHooks`): `Ready()` once the schedule is known; `JobStarted(Info)` and `JobFinished(Info)` around every run, the latter after the job's next slot is computed. `Info{Job, Reason, DryRun, Ticket, Started, Duration, Err, Status ok|skip|fail, Summary, Tail}`; `Tail` = the last 40 lines of that run's log (a `Tail` writer beside stdout); status `skip` when the job logged SKIP and no OK of its own.
 - **Skip if busy**: a cron job with `skip_if_busy: true` that comes due while a job runs or waits is not queued (`watch_rewards`).
 - **Catch-up**: cron jobs with `catch_up` (default true) and a state entry: if the latest slot within `catch_up_hours` (48) is after `last_run`, run once. No state entry → no catch-up. A failed run counts as a run.
-- **Watch**: every tick, stat watched files or folders (size + mtime). Change → pending; unchanged ≥ one tick → enqueue (`changed: <file>`). After any run of that job its signatures refresh (own writes never re-trigger).
+- **Watch**: every tick, stat watched files or folders (size + mtime). Change → pending; unchanged ≥ one tick → enqueue (`changed: <file>`). After any run of that job its signatures refresh (own writes never re-trigger). A queued run (not a Natlas request) whose watched file changed while it waited, or less than a tick ago, is put off: the watch queues it again once the file is quiet. With `tick_seconds: 10` that is the 10 s rule of `kshan_events`; a change during another job is queued and runs after it (one worker).
 - **Timeouts**: job `timeout` or `settings.timeout_seconds` (900). Go job: `Timed out … abandoned` (goroutine may finish; long jobs such as notes_backup stop at the context). Command: SIGTERM, kill after 10 s.
 - **Panics** in Go jobs → `crashed: <value>` + stack to stdout.
 - **Daemons**: own goroutine/process; exit → retry after 30 s, give up after 5 crashes (alert).
 - **Shutdown**: SIGTERM → stop queueing → running job finishes → stop daemons → exit 0.
 - **Alerts**: every `FAIL` of a real run → `outbox.Write(alert, title=<job>, text=<error>)`; `settings.alerts: false` disables. `kronos run` never alerts.
 - **Command jobs**: `exec` with container env + `KRONOS_<PATHKEY>` + `KRONOS_JOB`, `KRONOS_CONFIG`, `KRONOS_DRY_RUN=0|1`. stdout/stderr → container stdout and the run's tail (one locked writer). Non-zero exit → `Exited with code N` + last 5 stderr lines.
-- **Manual runs** (`kronos run <job>`): `--dry-run`, `--now 'YYYY-MM-DD HH:MM'` (needs `--dry-run` on real data), `--sandbox DIR` (pulse_* only). Dry and test runs don't record state.
+- **Manual runs** (`kronos run <job>`): `--dry-run`, `--now 'YYYY-MM-DD HH:MM'` (needs `--dry-run`). Dry runs don't record state.
 
 ---
 
@@ -228,51 +213,45 @@ Every path is also exported to command jobs as `KRONOS_<KEY>`.
 
 | Job | Group | When | What it does | Changes | Natlas |
 |---|---|---|---|---|---|
-| `restarted` — Kronos started | start | at start | Telegram notice: Kronos started, host uptime (tells a reboot from a restart), RAM | outbox | off |
-| `untitled_import` — Merge untitled notes | nightly | 02:05 | Appends every `*untitled*` inbox file to `note.md` under a dated heading | **deletes** the originals | dry |
+| `restarted` — Kronos started | start | at start | Telegram notice with uptime and RAM, only when the host has been up < 10 min (a reboot, not a container restart) | outbox | off |
 | `inbox_archive` — Archive old inbox files | nightly | 02:15 | Inbox files untouched for 30 days → `archive/` (never overwriting) | **moves** files | dry |
 | `event_archive` — Archive closed events | nightly | 02:25 | Closed one-time events older than 30 days → `event.md.bck` | **moves** records | dry |
 | `subscription_update` — Subscription due dates | nightly | 02:35 | Overdue due dates roll forward by their cycle; due today → pending event | `subscription.md`, `event.md` | run |
 | `arthik_subscriptions` — Subscriptions to Arthik | nightly | 02:45 | Subscriptions that fell due → expense drafts in Arthik's inbox | **drops** drafts > 60 days | dry |
 | `event_update` — Event update | nightly | 02:55 | Overdue → pending today; recurring → next date; closed recurring reopened; sorts | **purges** closed one-time events > 365 days | dry |
-| `calendar_sync` — Google Calendar sync | nightly | 03:15 | Every visible Google Calendar → `calendar.md`, 7 days back to 365 ahead | `calendar.md` (rewritten), token | run |
+| `calendar_sync` — Google Calendar sync | nightly | 03:15, 13:15 | Every visible Google Calendar → `calendar.md`, 7 days back to 365 ahead | `calendar.md` (rewritten), token | run |
 | `daily_update` — Daily agenda | nightly | 03:35 | Agenda (overdue / today / 7 days) from events, subscriptions, `calendar.md`, `calendar-local.md` | `inbox/daily.md` | run |
 | `archive_rollover` — Yearly archive rollover | nightly | 1 Jan 03:45 | Loose archive files → `archive/<last year>/` | **moves** files | off |
 | `notes_backup` — Notes backup | nightly | 03:55 | Whole vault → `notes_YYYYMMDD_HHMMSS.tar.gz`, read back before kept | **deletes** archives > 30 days (after a good backup) | run |
-| `maps_import` — Import saved places | places | 04:25 + on drop | Takeout files in `data/kronos/inbox/maps/` → new places in `location.md` | appends to `location.md`; moves the files to done/ or failed/ | run |
-| `maps_export` — Export places to KML | places | 04:35 + on change | `location.md` → `data/kronos/location.kml` | `location.kml` | run |
-| `nimo_briefing` — Morning briefing | morning | 05:40 | Agenda (+ Pulse brief) → Omnimo briefing on Telegram | outbox | run |
+| `vault_check` — Vault check | nightly | 03:58 | Conflict copies, broken or missing data files → one notice + one phone card, names only | outbox, phone inbox (no vault data) | run |
+| `nimo_briefing` — Morning briefing | morning | 05:40 | Agenda → Omnimo briefing on Telegram | outbox | run |
 | `watch_rewards` — Microsoft Rewards | monitors | 09:40, 15:40, 21:40 | New items / points changes in the public Rewards (India) catalog | `logs/watch`, outbox | run |
 | `watch_gold` — Gold rate | monitors | 11:15 | Gold rate per gram for `KRONOS_CITY` | `logs/watch`, outbox, phone inbox | run |
-| `watch_domains` — Domain prices | monitors | 11:35 | Cheapest registrar per TLD (transfer + 1st renewal) | `logs/watch`, outbox, phone inbox | run |
-| `pulse_watch` — Pulse check-in | phone | every 30 min 08–22 | Snapshot of today's phone log; app and steps nudges | `logs/pulse`, phone inbox | run |
-| `pulse_rollup` — Pulse rollup | phone | :10 hourly | Final phone days → baselines, goals, warnings, weekly/monthly reports, briefing lines | `logs/pulse`, outbox, phone inbox | run |
-| `kshan_events` — Phone event drafts | phone | :17 and :47 | Kshan `e …` drafts → events in `event.md` | `event.md` (adds only) | run |
-| `kshan_weather` — Phone weather | phone | :20 hourly, at start, on change | Phone's location → open-meteo → `weather.md` for Kshan's Clock widget | `logs/kshan/weather/weather.md` | run |
+| `watch_domains` — Domain prices | monitors | Monday 11:35 | Cheapest registrar per TLD (transfer + 1st renewal) | `logs/watch`, outbox, phone inbox | run |
+| `kshan_events` — Phone event drafts | phone | on change, :17 hourly | Kshan `e …` drafts → events in `event.md` | `event.md` (adds only) | run |
+| `kshan_weather` — Phone weather | phone | :20 hourly 05:20–23:20, at start, on change | Phone's location → open-meteo → `weather.md` for Kshan's Clock widget | `logs/kshan/weather/weather.md` | run |
 
 ### 6.1 Schedule plan (container time, .env TZ)
 
-One worker runs jobs one at a time, so overlaps only queue; the plan keeps every slot free anyway. kronos.yml.example lists the jobs in run order: start, the day's jobs by time, then the hourly lanes. **No two jobs share a minute.** Lanes: **:00/:30** `pulse_watch` (08–22), **:10** `pulse_rollup`, **:17/:47** `kshan_events`, **:20** `kshan_weather`. Daily jobs use other minutes, ≥ 10 min apart, in dependency order:
+One worker runs jobs one at a time, so overlaps only queue; the plan keeps every slot free anyway. kronos.yml.example lists the jobs in run order: start, the day's jobs by time, then the hourly lanes. **No two jobs share a minute.** Lanes: **:17** `kshan_events` (+ on change), **:20** `kshan_weather` (05:20–23:20, + on change). Daily jobs use other minutes, 10 min or more apart, in dependency order; only `vault_check` follows the backup after 3 min and waits for it in the queue:
 
 | Time | Job | Why there |
 |---|---|---|
 | start | `restarted` (+ `kshan_weather`) | — |
-| 02:05 | `untitled_import` | before inbox_archive (note.md stays fresh) |
 | 02:15 | `inbox_archive` | |
 | 02:25 | `event_archive` | backup before event changes |
 | 02:35 | `subscription_update` | creates today's `sub-…` events |
 | 02:45 | `arthik_subscriptions` | reads those events |
 | 02:55 | `event_update` | after both event writers |
-| 03:15 | `calendar_sync` | network; before the agenda |
+| 03:15, 13:15 | `calendar_sync` | network; before the agenda, and once more by day |
 | 03:35 | `daily_update` | after events, subscriptions, calendar |
 | 03:45 1 Jan | `archive_rollover` | |
 | 03:55 | `notes_backup` | after every vault job |
-| 04:25 | `maps_import` (+ when a file is dropped) | after the backup and the Natlas hold (02:00–04:05) |
-| 04:35 | `maps_export` (+ when location.md changes) | after the import |
-| 05:40 | `nimo_briefing` | after daily_update and the 05:10 `pulse_rollup` (brief) |
+| 03:58 | `vault_check` | after the backup (same queue, so never beside it) |
+| 05:40 | `nimo_briefing` | after daily_update |
 | 09:40, 15:40, 21:40 | `watch_rewards` (skip if busy) | three looks a day are enough |
 | 11:15 | `watch_gold` | after the day's rate is published |
-| 11:35 | `watch_domains` | |
+| Monday 11:35 | `watch_domains` | |
 
 ### 6.2 What each job reads and writes
 
@@ -280,8 +259,7 @@ Paths relative to the vault.
 
 | Job | Reads | Writes | Options (default) |
 |---|---|---|---|
-| `restarted` | `/proc/meminfo`, `/proc/uptime` | outbox notice | `label` (Nimory) |
-| `untitled_import` | `inbox/*untitled*` | `inbox/note.md` (append), deletes sources | `note_file` (note.md) |
+| `restarted` | `/proc/uptime`, `/proc/meminfo` | outbox notice (after a reboot) | `label` (Nimory) |
 | `inbox_archive` | `inbox/*` by mtime | `archive/` via `UniquePath` | `archive_after_days` (30), `exclude` ([note.md, guide.md]) |
 | `event_archive` | `event.md`, `event.md.bck` | backup first, then `event.md` | `archive_after_days` (30) |
 | `subscription_update` | `subscription.md`, `event.md` | both | — |
@@ -291,11 +269,8 @@ Paths relative to the vault.
 | `daily_update` | events, subscriptions, `calendar.md`, `calendar-local.md` | `inbox/daily.md` | `upcoming_days` (7) |
 | `archive_rollover` | `archive/*` | `archive/<year-1>/` | — |
 | `notes_backup` | the whole vault | `<backups>/<prefix>_YYYYMMDD_HHMMSS.tar.gz` (0600), deletes its own old archives | `prefix` (notes), `keep_days` (30), `exclude` ([]) |
-| `maps_import` | `data/kronos/inbox/maps/*` (zip, json, csv), `location.md` | `location.md` (append), `inbox/maps/done/`, `failed/`, outbox notice | `dedupe_m` (100), `types` ({}), `settle_s` (60), `notify` (true) |
-| `maps_export` | `location.md` | `data/kronos/location.kml` | `file` |
-| `nimo_briefing` | `inbox/daily.md`, `logs/pulse/state/brief.yml` | outbox briefing (+ `# Pulse` block) | — |
-| `pulse_watch` | today's `logs/kshan/daily/…`, goals, baseline, sent, `logs/kshan/inbox/read` | snapshot, phone-inbox nudges, sent | — |
-| `pulse_rollup` | final `logs/kshan/daily/…` (70 days), goals | baseline, weekly/monthly, brief, warnings/reports, sent | `briefing_at` (nimo_briefing's time) |
+| `vault_check` | every folder (names), the files in §6.8 | outbox notice + phone inbox card when something is wrong | `exclude` ([]), `notify` ([telegram, phone]), `location_file` (data/location.md) |
+| `nimo_briefing` | `inbox/daily.md` | outbox briefing | — |
 | `kshan_weather` | `logs/kshan/weather/location.md`, api.open-meteo.com | `logs/kshan/weather/weather.md` | `location_file`, `weather_file`, `hours` (6), `every` (60), `lat`/`lon`/`place` (`${KRONOS_LAT}` …), `timezone` (auto), `fail_hours` (6), `url` |
 | `kshan_events` | `logs/kshan/events.md`, `event.md`, `event.md.bck` | `event.md` (new drafts only) | `max_age_days` (30) |
 | `watch_rewards` | rewards.bing.com/redeem/in (+ /shop, /donate, /win) | `logs/watch/rewards.yml`, outbox on change | `market`, `pages`, `notify_price` (true), `notify_removed` (false), `notify` ([telegram]) |
@@ -386,28 +361,30 @@ Calendars: `calendarList` (hidden skipped) minus `exclude` (name or id). Categor
 
 `inbox/daily.md` (from events, subscriptions, `calendar.md` and `calendar-local.md` — your own entries, same fields `{id, title, date, time?, end?, category, location?}`, missing file = none): `# Overdue` / `# Due Today` / `# Upcoming` (7 d), sorted, blank line between. Prefixes `EVENT:` · `SUBSCRIPTION-` · calendar entries by category in capitals (`BIRTHDAY-`, `HOLIDAY-`, `FESTIVAL-` …; `event` → `CALENDAR-`; `'s birthday` dropped; timed entries get ` HH:MM`). Pending events are always overdue. A calendar entry is *today* from `date` to `end`. Broken source → agenda written anyway, then FAIL (`Agenda incomplete – unreadable: <files>`).
 
-`nimo_briefing`: `daily.md` as an outbox `briefing` (Omnimo adds Nimo's commentary); appends `# Pulse` + `state/brief.yml` lines when that file is dated today.
+`nimo_briefing`: `daily.md` as an outbox `briefing` (Omnimo adds Nimo's commentary).
 
 ### 6.7 Health site (retired in 1.2.5)
 
 `health_website` (health.md → a public static page) was removed: the HealthWealth app replaces the Natlas health page and the public health site. `health.md` is no longer read by Kronos; the `KRONOS_HEALTH_SITE` mount is gone.
 
-### 6.8 Pulse (`logs/pulse/` + the phone's folders, package `internal/pulse`)
+### 6.8 Vault check (`internal/jobs/vault_check.go`)
 
-The phone is the only writer of `<daily_logs>/YYYYMMDD.md` — Kshan (`logs/kshan/daily`), RahiOS before it (`paths.daily_logs_old`, read only when set — no longer in the defaults). YAML, RahiOS schema; `final: true` once closed (after a health read, a lasting health error, or 12:00 next day). Kronos never writes there. Null = *missing*; `health_error` (Kshan: `no_data`, `permission`, `unavailable`) → steps/sleep missing; a tracked app absent from `apps:` on a day with screen data = 0 min. Kshan has no `mindful`, `modes` or `created`: absent = missing (no turn-backs), never zero.
+**`vault_check`** — daily 03:58; the one worker runs it after `notes_backup` however long that takes. It only reads the vault.
 
-Folders (`Dirs`, from paths): **pulse** (`logs/pulse/`: `goals.md` — once, commented defaults, yours to edit — `baseline.md`, `state/{brief.yml, sent.yml, intraday-YYYYMMDD.yml}`, `weekly/YYYY-Www.md`, `monthly/YYYYMM.md`), **daily_logs** (+ `daily_logs_old`), **phone_inbox** (`<id>.md` written here; `read/` + `phone_inbox_old/read/` read for feedback). Up to 1.2.1 Pulse's own files lived in `logs/rahi/`; move them once to `logs/pulse/`.
+1. **Conflict copies:** walks the vault, skips `exclude` folders (glob on the vault path or the name, `store.Excluded`), lists every file named `*.sync-conflict-*`. A folder that cannot be opened counts as unreadable.
+2. **Data files**, each with the parser its job uses (excluded folders are skipped here too):
 
-- **Baseline:** `State{days_with_data, metrics{key: {weekday/weekend {median_7d, median_28d}, goal {start, current, missed_weeks, history}}}, rolled_days/weeks/months}`. Medians over the last 7/28 days of the same day type (all days when < 3). Recomputed each run; written only on change. Observe-only until 7 days.
-- **Goals:** screen, `app:<pkg>` (lower better), steps, sleep (higher better). Start at the 28-day median; weekly (Sunday final): week median meets → ×0.95 / ×1.05; 2 missed weeks → loosen 5%, never past start; a goal started that week isn't judged; `Clamp` to `goals.md` limits.
-- **Target:** yesterday worse than baseline → yesterday ×0.9 (×1.1 higher-better), never stricter than the goal.
-- **Strikes:** over = > 125% (or < 75% for steps/sleep) of baseline; pattern = 2 of 3 or 3 of 7 days. Warnings for days ≤ 2 days old, one per metric per run and per 3 days.
-- **pulse_watch:** snapshot each run; app nudge = today > 7-day median ∧ pattern ∧ not backed off; steps nudge after `step_nudges.soft`/`.final` when steps + `StepsStillToCome` < target (learned from ≥ 14 goal days of snapshots, else typical total × remaining waking share).
-- **Messages:** `Plan` orders pattern > steps-final > app > steps-soft; cap = `max_messages_per_day` minus today's sent (reports and deferred excluded); quiet hours or no budget → nudges dropped, patterns deferred to the next briefing (`channel: briefing`). IDs are deterministic (`nudge-<app>-YYYYMMDD`, `steps-final-YYYYMMDD`, `pattern-…`, `week-…`). Inbox file = frontmatter `{id, title, from: Kronos, date, type}` + body. Back-off: last 3 read nudges of a type dismissed or ended off target (a mindful turn-back counts as improvement) → every other day for 7 days. RahiOS 0.0.5 `read_at`/`dismissed` used, file-name day as fallback.
-- **Reports:** latest weekly/monthly not yet sent, outside quiet hours → `notice` with plain numbers (`ReportText`) + short weekly inbox file.
-- **Brief:** `state/brief.yml {date, lines}` rebuilt every run: learning n/7, or yesterday (provisional until final) ✓/✗ per goal, "well off your usual", today's targets, deferred warnings.
-- **Testing:** `kronos pulse-fixture --out DIR` writes fake logs (patterns: `--heavy`, `--streak`, `--null-health`, `--health-error`, `--missing-app`, partial today `--today-at/--today-steps`), snapshots and `goals.md` into a folder marked `.pulse-fixture` (`--force` wipes only such a folder). `kronos run pulse_* --sandbox DIR --now … --dry-run`: messages printed as `~ would send [p<priority>|report] <channel> <id> — <title>`; Pulse's own files still written in the sandbox.
-- **Planned (Omnimo):** a `report` outbox kind — `{kind: report, title, text (plain-numbers fallback), prompt: pulse_weekly|pulse_monthly, data: <rollup YAML>}`; Omnimo makes one AI call with `nimo.yml reports.<prompt>` as system and `data` as user, sends title + prose, or `text` if the AI fails. Kronos side then: `outbox.Report` + switch `sendReports` from `Notice`.
+| File | Parser | Missing is a problem when one of these is on |
+|---|---|---|
+| `event.md` | `store.LoadRecords` | event_archive, event_update, subscription_update, kshan_events |
+| `subscription.md` | `loadSubscriptions` | subscription_update, arthik_subscriptions |
+| `calendar.md` | `store.LoadMapping` + `RecordList` | calendar_sync (it writes what daily_update reads) |
+| `calendar-local.md`, `data/kronos/runs.md` | `store.LoadMapping` + `RecordList` | never |
+| `location.md` (`location_file`), `data/bookmark.md` | none: valid YAML only | never |
+| `logs/kshan/events.md` | `kshan.CheckDrafts` | never |
+| kshan_weather's `location_file` | `kshan.CheckLocation` | never |
+
+3. **Report:** one notice (`telegram`) and one phone card `vault-check-YYYYMMDD` (`phone`), file names only, at most about 3500 bytes, then "… and N more". Parser errors can quote a file, so they are not logged. The run itself is OK: no alert on top. Repeats every night until fixed. Nothing found → no message.
 
 ### 6.9 Monitors (`logs/watch/`, package `internal/watch`)
 
@@ -428,7 +405,7 @@ HTTP: browser User-Agent, `timeout_s` (30), one retry after 5 s on network error
 
 ### 6.10 Kshan (`logs/kshan/`, package `internal/kshan`)
 
-**`kshan_weather`** — `@`start (`run_at_start`), hourly (:20) and on change of `logs/kshan/weather/location.md` (`watch:`; the scheduler waits until the file is unchanged for a tick, so Syncthing's temp-file writes settle first).
+**`kshan_weather`** — at start (`run_at_start`), hourly (:20, 05:20–23:20) and on change of `logs/kshan/weather/location.md` (`watch:`; the scheduler waits until the file is unchanged for a tick, so Syncthing's temp-file writes settle first).
 
 1. **Location:** `location_file` (Kshan is its only writer; Kronos never writes it). YAML `{updated, lat, lon, accuracy_m, place, reason}`, plain or inside `---` frontmatter. Missing → the fallback options `lat`/`lon`/`place` silently; unreadable, or no valid lat/lon → the fallback with a WARN; no `place` → the fallback place (`Home` when none is set). No fallback lat/lon configured (`.env KRONOS_LAT/LON` empty) and no usable location.md → `SKIP`, no request, old file kept, not a failure.
 2. **Skip rule:** no network call when `weather_file` exists, is younger than `every` − 10 min (default 50 min) and `location.md` is not newer than it — unless the location's `reason` is `tap`. A dry run always fetches.
@@ -450,7 +427,7 @@ Numbers to 1 decimal (lat/lon as given, up to 6 decimals), codes as integers, ti
 5. **Log:** one line per run — `<place> (<lat>, <lon>): <temp> °C, <words> – <why>` or `SKIP … weather.md is N min old, location unchanged – <why>`; why = startup / hourly / location changed / manual (from `Ctx.Reason`).
 6. **Failures:** keep the old file (WARN) and record `{since, alerted}` in `kshan_weather.fail.yml` next to `state.json`; once failing ≥ `fail_hours` (6) → one FAIL + alert; the next success deletes the mark ("Weather working again"). Dry run: prints the diff, writes nothing, no mark.
 
-**`kshan_events`** — every 30 min (:17/:47). Reads `paths.kshan_events` (Kshan: `drafts: [{text, created}]`, text like `dentist fri 5pm`) and, if set, `paths.kshan_events_old` (RahiOS: `drafts: [{id, title, date, time, created}]`; no longer set by default); missing file = nothing; unparseable → FAIL, nothing written. Kshan draft → `ParseWhen(text, created day)`: date words `today`, `tomorrow`/`tmrw`, weekdays (`fri` = on/after; `next fri` = after), `14 nov`, `nov 14 2027`, `14th november`, `15/12`, `2026-12-20`; times `5pm`, `5 pm`, `9:30am`, `17:00`, `noon`; linking `on`/`at`/`by` before them dropped; no date → the draft's day; a day/month already past → next year; the rest is the title (first letter capitalised). Id = `kshan-<created YYYYMMDD-HHMMSS>` (no stamp → `kshan-<sha1(text)[:10]>`); RahiOS drafts keep theirs. New ids (not in `event.md` or `event.md.bck`, draft not older than `max_age_days` 30) are appended as `{id, title (+ " HH:MM"), date, status: open, frequency: none, priority: medium}`; `event.md` is saved only when something was added. Kronos never writes the drafts files (Kshan can hide a draft whose `kshan-<created>` id is in `event.md`).
+**`kshan_events`** — on change of `logs/kshan/events.md` (`watch:`, once the file has been unchanged for 10 s) and hourly at :17 as a backup. It writes only `event.md`, which it does not watch. Reads `paths.kshan_events` (Kshan: `drafts: [{text, created}]`, text like `dentist fri 5pm`) and, if set, `paths.kshan_events_old` (RahiOS: `drafts: [{id, title, date, time, created}]`; no longer set by default); missing file = nothing; unparseable → FAIL, nothing written. Kshan draft → `ParseWhen(text, created day)`: date words `today`, `tomorrow`/`tmrw`, weekdays (`fri` = on/after; `next fri` = after), `14 nov`, `nov 14 2027`, `14th november`, `15/12`, `2026-12-20`; times `5pm`, `5 pm`, `9:30am`, `17:00`, `noon`; linking `on`/`at`/`by` before them dropped; no date → the draft's day; a day/month already past → next year; the rest is the title (first letter capitalised). Id = `kshan-<created YYYYMMDD-HHMMSS>` (no stamp → `kshan-<sha1(text)[:10]>`); RahiOS drafts keep theirs. New ids (not in `event.md` or `event.md.bck`, draft not older than `max_age_days` 30) are appended as `{id, title (+ " HH:MM"), date, status: open, frequency: none, priority: medium}`; `event.md` is saved only when something was added. Kronos never writes the drafts files (Kshan can hide a draft whose `kshan-<created>` id is in `event.md`).
 
 ### 6.11 Backup (`/data/backups`, package `internal/backup`)
 
@@ -481,21 +458,6 @@ The Natlas "Kronos" tab: every job with its schedule, last result and log, and R
 - **Redaction** (`Redact`): bearer tokens, `*_token` / `client_secret` / `password` / `api_key` / `secret` / `token` / `authorization` values, `key=`/`token=`/`sig=`/`code=` query values, 32+ character key-like strings → `«redacted»`.
 - **Checks:** `kronos check` runs `ValidatePlugin` on the embedded plugin.yml (view `jobs`, file `kronos/runs.md`, a `jobs:` block with list jobs / runs runs, Natlas's default role names and `request: {status: queued, source: natlas}`; collections `jobs` (read-only, `kronos/jobs.md`) and `runs` (writable, `id_from: job`, no defaults but status), only contract fields, no actions) and parses jobs.md/runs.md. The plugin was also loaded with Natlas 1.0.4's own config loader and store when it was built. `kronos natlas-plugin` prints plugin.yml.
 
-### 6.13 Places (`data/location.md`, package `internal/maps`)
-
-Google has no API for saved places or lists; Takeout (takeout.google.com → *Maps (your places)* and *Saved*) is the only official export.
-
-**`maps_import`** — 04:25 and ~10–20 s after a file lands in `paths.maps_inbox` (`watch:` on the folder).
-
-1. Files changed less than `settle_s` (60 s) ago are skipped (still arriving). Dotfiles, `.tmp` and folders are ignored.
-2. `readTakeout`: `.zip` → every `*Saved Places.json` / `Maps (your places)/*.json` and `Saved/*.csv` inside; `.json`/`.geojson` → GeoJSON `features[]` (new keys `location.name/address`, `google_maps_url`, `Comment`; old keys `Title`, `Location.{Business Name, Address, Geo Coordinates}`, `Google Maps URL`); `.csv` → columns `Title, Note, URL, Comment` (any case, BOM ok). Coordinates: geometry (`[lon, lat]`, `[0,0]` = none), old Geo Coordinates, else from the link (`!3d…!4d…`, `@lat,lon`, `q=`/`query=`/`ll=`/`destination=`, `/search/lat,lon`).
-3. Type: `options.types[list]`, else the list name in lower case (`Saved Places` → `saved places`).
-4. Skipped: places without coordinates (listed in the log), and places whose name matches one already in location.md (or earlier in the import) within `dedupe_m` (100 m).
-5. `readPlaces` checks location.md: `locations` must be the last key and a block list (Kshan's layout), else FAIL with nothing written. `withAppended` adds the new places at the end in the file's own indent (`- name:` or `  - name:`); `locations: []` / empty becomes a list; a missing file is created. Fields in order `name, type, lat, lon, address, url, note, added` (6 decimals, PyYAML-safe, **no id**). The result is parsed again and must hold old + new records; location.md must be unchanged since it was read; then one atomic write.
-6. Each file moves to `inbox/maps/done/<stamp>-<name>` (read) or `failed/` (unreadable: the run FAILs once, naming it). A Telegram notice sums it up (`notify`).
-
-**`maps_export`** — 04:35 and on change of location.md: places with coordinates → KML (`Document` → one `Folder` per type, sorted; `Placemark` name, description = address / note / link, `Point` lon,lat,0), written only when it differs. Import it in Google My Maps (mymaps.google.com → Import), Organic Maps or OsmAnd.
-
 ## 7. Configuration rules
 
 - `kronos.yml` (gitignored) = `kronos.yml.example` + your options. Container paths only; relative paths are under `paths.vault`; host folders come from `.env` mounts.
@@ -503,6 +465,7 @@ Google has no API for saved places or lists; Takeout (takeout.google.com → *Ma
 - Per job: `schedule`, `title`, `group`, `description`, `natlas` (run | dry | off), `enabled`, `timeout`, `catch_up`, `skip_if_busy`, `run_at_start`, `watch` (relative = in the vault; files or folders), `command`, `options`.
 - `settings`: `tick_seconds` (10), `timeout_seconds` (900), `catch_up_hours` (48), `alerts` (true).
 - `natlas`: `enabled` (false when the block is missing), `default` (run), `hold` ('02:00-04:05', may cross midnight), `expire_minutes` (15), `max_queued` (5), `keep_runs` (50), `poll_seconds` (5), `plugin` (true: write `<paths.natlas>/plugin.yml`).
+- `vault_check.location_file` is the path of `data/location.md`; no `paths:` key names that file.
 - Every job in a module must have an entry in `kronos.yml.example`; `registry_test.go` fails otherwise.
 
 ---
@@ -532,12 +495,11 @@ Remove a job: delete its files and its example/kronos.yml entries; a job-only pa
 
 `go test ./...` (also in `docker build` and CI; `go test -race ./...` passes):
 
-- **core:** dates, store (error messages, round-trip order, PyStr/PyFloat/escape, UniquePath, PyYAML-safe Text/Lines), outbox, config (defaults, unknown keys, `${KRONOS_*}`, relative paths, natlas block, job modes), scheduler (outcomes, command env/exit/stderr/timeout, bad jobs alerted, catch-up order, Prev, watch debounce, skip_if_busy, run_at_start, Submit + hooks + dry-run rules, Tail), CLI test flags.
-- **jobs:** anchor drift, legacy normalisation, broken file never overwritten, dry run writes nothing, subscription event idempotency, calendar sync (fake Google), agenda from calendar.md and calendar-local.md, partial agenda, arthik drafts, briefing + Pulse block, registry = kronos.yml.example.
+- **core:** dates, store (error messages, round-trip order, PyStr/PyFloat/escape, UniquePath, PyYAML-safe Text/Lines), outbox, config (defaults, unknown keys, `${KRONOS_*}`, relative paths, natlas block, job modes), scheduler (outcomes, command env/exit/stderr/timeout, bad jobs alerted, catch-up order, Prev, watch debounce and put-off, own writes, one job at a time, skip_if_busy, run_at_start, Submit + hooks + dry-run rules, Tail), CLI test flags.
+- **jobs:** anchor drift, legacy normalisation, broken file never overwritten, dry run writes nothing, subscription event idempotency, calendar sync (fake Google), agenda from calendar.md and calendar-local.md, partial agenda, arthik drafts, briefing, restarted (reboot or not), vault_check (every problem kind, exclude, notify, dry run, names only, no vault file changes), registry = kronos.yml.example, the 17-job schedule.
 - **backup:** real archive, retention, dry run, folders, unreadable file fails (needs a non-root user), helpers.
-- **places:** Takeout zip (both JSON formats, CSV lists), dedupe, existing lines byte-identical, no ids, PyYAML quoting, failed/settle/dry run, indented / empty / missing location.md, last-key refusal, link coordinates, KML.
 - **natlas:** contract round trip (Kronos fields filled, unknown keys/records/comments kept, log redacted), every refusal and expiry, busy and queue limits, nightly hold, parse failure never wipes (one alert), result re-applied after a stale overwrite (no second run), trimming to the monthly log, Syncthing conflict merge, restart recovery, jobs.md written only on change, Human, Redact, shipped plugin.yml = contract.
-- **pulse, kshan, watch:** as before (§6.8–6.10); weather without any location skips; gold needs a city; briefing_at follows nimo_briefing.
+- **kshan, watch:** as before (§6.9–6.10); weather without any location skips; gold needs a city.
 
 ---
 
@@ -552,9 +514,9 @@ Remove a job: delete its files and its example/kronos.yml entries; a job-only pa
 | Missed runs | skipped | caught up once on start (48 h) |
 | Health site | nightly only, 6-theme PWA | retired in 1.2.5 (HealthWealth) |
 | Alerts | "Exited with code 1" | the real error message |
-| Schedule | 01:10–03:10 | 02:05–03:45 + 05:40 briefing (§6.1) |
+| Schedule | 01:10–03:10 | 02:15–03:58 + 05:40 briefing (§6.1) |
 | YAML | PyYAML re-quoted, dropped comments | quoting/comments kept; content identical |
-| New | — | `@manual`, `watch:`, `command:`, `options:`, `skip_if_busy`, `run_at_start`, `--dry-run`, `list/next/health/notify`, Pulse, monitors |
+| New | — | `@manual`, `watch:`, `command:`, `options:`, `skip_if_busy`, `run_at_start`, `--dry-run`, `list/next/health/notify`, monitors, vault_check |
 
 Parity check (2026-10-05): an edge-case fixture set run through every Python task and Go job — all 16 outputs matched (YAML content and order, `daily.md`, `note.md`, health-site files byte for byte, inbox/archive layout, outbox messages).
 
@@ -575,17 +537,7 @@ Parity check (2026-10-05): an edge-case fixture set run through every Python tas
 
 ## 13. Versions
 
-| Version | Change |
-|---|---|
-| 1.0 | Taskmaster port; outbox; calendar_sync; health site nss theme |
-| 1.1.0 | Pulse (pulse_watch, pulse_rollup, briefing block) |
-| 1.1.1 | Pulse test tooling: pulse-fixture, `--now`, `--rahi-path` |
-| 1.1.2 | Monitors (watch_rewards, watch_gold, watch_domains), `skip_if_busy` |
-| 1.2.1 | Modules (Pulse jobs moved into `internal/pulse`), health site via `.env KRONOS_HEALTH_SITE`, schedule plan, docs folded in here |
-| 1.2.2 | Kshan replaces RahiOS: module `internal/kshan` (kshan_weather from Kshan's location.md with a skip rule, kshan_events), `Ctx.Reason`, phone paths as config (`daily_logs`, `phone_inbox`, `kshan_events` + `_old` fallbacks), Pulse files → `paths.pulse`, notify channel `kshan`, `run_at_start`, `--sandbox` |
-| 1.2.3 | `watch_gold`: cleartax answered HTTP 410 (and its page was stale), so sources are now a list tried in order (Angel One, Groww, cleartax); pattern accepts "22K" and "22 karat"; `source` stored, a site change is not a price alert |
-| 1.2.4 | Module `internal/backup` (`notes_backup`, replaces the old notesctl tar backup and the interim script job; `.env KRONOS_BACKUP` → `/data/backups`); `${KRONOS_*}` values in kronos.yml from .env, so the weather fallback place and the gold city left the repo (`KRONOS_WEATHER_LAT/LON/PLACE`, `KRONOS_GOLD_CITY`; no built-in place or city; weather `timezone` default `auto`); kronos.yml.example in run order, `kshan_events` :15/:45 → :17/:47 (no shared minutes but 05:40); data races fixed (scheduler `next`, command output writer; calendar test zone); tests use neutral places; image adds `tzdata` for script jobs |
-| 1.2.5 | Natlas integration for Natlas 1.0.4 `view: jobs` (`internal/natlas`, `integrations/natlas`: jobs.md, runs.md, plugin.yml written to the data folder, Run/Dry run, refusals, hold, redaction, `kronos check`, `kronos natlas-plugin`); module `internal/maps` (`maps_import` from Google Takeout, `maps_export` to KML); `daily_update` reads `calendar-local.md`; `health_website` retired (HealthWealth replaces the health site); per-job `title` / `group` / `natlas`, paths relative to the vault, RahiOS fallback paths dropped from the defaults; `watch_rewards` 3×/day; `pulse_rollup.briefing_at` follows `nimo_briefing`; `VERSION` file, `compose.yml` (was docker-compose.yml), image `kronos:local`, shorter `.env` names (`KRONOS_LAT/LON/PLACE/CITY`); `tools/check-public.sh` in CI; CHANGELOG.md |
+Every version is in CHANGELOG.md.
 
 Ask for changes by sharing this file plus only the file(s) being changed.
 
@@ -599,20 +551,13 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 
 - `check` — validates kronos.yml, its folders and the Natlas integration; exit 1 on any FAIL.
 
-#### `cmd/kronos/fixture.go`
-
-- `pulseFixture` — is `kronos pulse-fixture`.
-- `pkgDays` — parses "pkg:N" ("" is none).
-- `ints` — parses "15,16".
-- `fixtureErr`
-
 #### `cmd/kronos/main.go`
 
 - `main`
 - `fatal`
 - `serve`
 - `runJob` — runs one job now, logs like a scheduled run, and records its state.
-- `testOptions` — turns the test flags into run options. --sandbox points Pulse's folders
+- `testOptions` — turns the test flags into run options; --now is only allowed in a dry run.
 - `list`
 - `next`
 - `health` — reports each scheduled job: FAIL if its last run failed or a
@@ -631,7 +576,6 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `verify` — reads the whole archive back: gzip checksum and every tar entry.
 - `expired` — lists this prefix's archives older than keepDays (by mtime), oldest first, never keep.
 - `removeStaleTmp` — deletes half-written archives left by a crash or a killed container.
-- `excluded` — rel (slash-separated) or its base name matches one of the patterns.
 - `syncthingTemp`
 - `insideDir` — returns dir when it is src or below it ("" otherwise).
 - `mustAbs`
@@ -700,6 +644,7 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `Ctx.Bool`
 - `Ctx.Strings`
 - `Ctx.Notify` — queues a Telegram message via Omnimo's outbox. kind is
+- `Ctx.PhoneInbox` — drops one message into the phone's inbox (frontmatter title/from/date), for Kshan's Inbox widget.
 - `titleSuffix`
 - `Ctx.WriteFile` — atomically replaces path. In a dry run it prints a diff instead.
 - `Ctx.AppendFile` — appends text to path (created if missing).
@@ -807,7 +752,7 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `init` — registers the job
 - `restarted`
 - `ramUsage` — reads /proc/meminfo: used and total GB and percent used.
-- `hostUptime` — is "Xh Ym" from /proc/uptime (not namespaced: the host's uptime).
+- `hostUptime` — reads /proc/uptime (not namespaced: the host's uptime).
 
 #### `internal/jobs/subscription_update.go`
 
@@ -818,10 +763,19 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `createDueEvent` — appends a pending one-time event for a subscription due
 - `sortSubscriptions` — active first, then by next due date (stable).
 
-#### `internal/jobs/untitled_import.go`
+#### `internal/jobs/vault_check.go`
 
 - `init` — registers the job
-- `untitledImport`
+- `vaultCheck`
+- `scanVault` — lists conflict copies and folders that cannot be opened, as vault paths.
+- `vaultFiles` — are the data files to check, each with the parser its job uses.
+- `listFile` — checks a mapping whose key, if set, is a list of mappings (daily_update, the Natlas bridge).
+- `validYAML` — checks a file Kronos has no parser for: readable, and YAML (or a --- frontmatter block).
+- `vaultName` — is p relative to the vault, with slashes (its base name when it lies outside).
+- `inExcluded` — reports whether a file lies in an excluded folder.
+- `anyEnabled` — reports whether one of these jobs is in kronos.yml and switched on.
+- `problemText` — lists the file names by heading; names beyond maxNames are only counted.
+- `reportProblems` — sends one message per channel; one failing channel does not stop the other.
 
 #### `internal/kshan/events.go`
 
@@ -829,6 +783,7 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `kshanEvents`
 - `eventFor` — is the event.md record for a draft.
 - `loadDrafts` — reads a drafts file; missing = none. Kshan items are text (+ created), RahiOS items
+- `CheckDrafts` — reads a drafts file like kshan_events does and reports why it can't be used.
 - `kshanDraft`
 - `parseStamp` — reads "2026-11-12 19:30:00" (or with T, or without seconds) in local time.
 
@@ -839,6 +794,7 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `runReason` — says why this run happened, for the log line.
 - `fallbackLocation` — is options lat/lon/place (from .env via ${KRONOS_LAT} etc.); ok = a valid lat/lon is set.
 - `readLocation` — reads Kshan's location.md; missing or unusable → the fallback and a reason why.
+- `CheckLocation` — reads location.md like kshan_weather does and reports why it can't be used.
 - `stripFrontmatter` — accepts both plain YAML and a markdown file with a --- frontmatter block.
 - `isFresh` — no fetch needed — weather.md is younger than every−10 min, location.md is not newer
 - `current.text`
@@ -869,44 +825,6 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `nextWeekday` — is the first wd on or after from.
 - `atoi`
 - `capitalise`
-
-#### `internal/maps/export.go`
-
-- `init` — registers the job
-- `mapsExport` — writes the KML.
-- `buildKML` — renders places with coordinates, grouped by type, sorted by name.
-- `esc` — escapes text for XML.
-
-#### `internal/maps/import.go`
-
-- `init` — registers the job
-- `mapsImport` — imports every settled file in the inbox.
-- `moveAll` — files read files into done/ and unreadable ones into failed/, stamped with the time.
-- `short` — lists up to n names, then "+k more".
-
-#### `internal/maps/places.go`
-
-- `readPlaces` — loads location.md for appending; a missing file is an empty list.
-- `known` — reports whether a place with the same name lies within dedupeM metres.
-- `distance` — in metres (haversine).
-- `placesFile.withAppended` — returns location.md with the new places added at the end, every existing line as it was.
-- `placeYAML` — renders one place in location.md's field order, PyYAML-safe, without an id.
-- `coord` — is a coordinate rounded to 6 decimals (~10 cm), without trailing zeros.
-- `lineOffset` — is the byte offset where 1-based line n starts.
-- `readIfExists` — returns a file's text, or "" when missing.
-
-#### `internal/maps/takeout.go`
-
-- `readTakeout` — parses one dropped file by its extension; list is the CSV's list name.
-- `readZip` — reads every Saved Places JSON and list CSV inside a Takeout zip.
-- `parseGeoJSON` — reads Takeout's "Saved Places.json" (current and older property names).
-- `parseListCSV` — reads one Takeout list (columns Title, Note, URL, …; header names any case).
-- `coordsFromURL` — finds latitude and longitude in a Google Maps link, if it carries them.
-- `validCoord` — rejects out-of-range and 0,0 coordinates.
-- `typeFor` — is the location.md type for a list: options.types[list], else the list name in lower case.
-- `str` — is m[key] as a trimmed string ("" when missing).
-- `num` — reads a number given as a JSON number or string.
-- `firstStr` — is the first non-empty value.
 
 #### `internal/natlas/bridge.go`
 
@@ -968,175 +886,6 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 
 - `Write` — queues one message: <dir>/<unix-ns>-<kind>.json, written as .tmp
 
-#### `internal/pulse/baseline.go`
-
-- `BaselineFile` — is <rahi>/baseline.md.
-- `LoadState` — reads baseline.md; missing gives an empty state.
-- `State.Metric` — returns (creating) a metric's state.
-- `State.Rolled` — reports whether a day was already processed.
-- `State.Ready` — is true once enough days exist to nudge and set goals.
-- `State.Recompute` — refreshes all medians from the final days (oldest first) up to and including asOf.
-- `windowMedian` — is the median of a metric over the n days ending at asOf, for one day type;
-- `MetricState.Baseline` — is the 28-day median for the day type of `on` (falls back to 7-day).
-- `MetricState.Recent` — is the 7-day median for the day type of `on`.
-- `State.StartGoals` — begins a goal at the clamped 28-day median for every metric that has none yet.
-- `allMedian`
-- `Over` — is true when v is well off the baseline: >125% (lower is better) or <75% (higher is better).
-- `Pattern` — is true for 2 of the last 3 or 3 of the last 7 days over (overs: oldest first).
-- `Meets` — reports whether v satisfies the goal.
-- `MetricState.AdjustWeek` — applies one week's result: met tightens 5%, two missed weeks in a row loosen 5%
-- `MetricState.Target` — is today's target: after a day worse than baseline, yesterday ∓10%,
-- `worse`
-- `Median` — of vs; nil when empty.
-- `Round` — keeps one decimal.
-- `ISOWeek` — is "2026-W43".
-- `contains`
-- `Overs` — lists, oldest first, whether each of the 7 days ending at `end` was over its baseline.
-- `OverCount` — is how many of the overs are true.
-
-#### `internal/pulse/brief.go`
-
-- `BriefFile` — is <rahi>/state/brief.yml.
-- `LoadBrief` — reads brief.yml; ok=false when missing or not for `day`.
-- `BuildBrief` — writes yesterday's verdict and today's targets. yesterday may be provisional
-- `Brief.Text` — is the block nimo_briefing appends to the agenda.
-
-#### `internal/pulse/day.go`
-
-- `DayFile` — is the log path for a date.
-- `LoadDay` — reads one daily log; a missing file is (Day{}, false, nil).
-- `ParseDay` — parses a daily log's YAML.
-- `Day.Value` — is the day's value for a metric; nil when missing.
-- `Day.AppName` — is the app's display name from the log, else its package.
-- `LogDates` — lists the dates that have a daily log in any of the folders, oldest first.
-- `Weekend` — is Saturday or Sunday.
-- `num`
-- `val`
-- `str`
-- `truthy`
-
-#### `internal/pulse/dirs.go`
-
-- `SandboxPaths` — point every Pulse folder into one test folder (daily/, inbox/, Pulse's own
-- `Dirs.Day` — is the log file for a date: the new folder, else the old one if only it has the day.
-- `exists`
-
-#### `internal/pulse/files.go`
-
-- `Encode` — marshals v as YAML under a one-line "# ..." header.
-- `LoadLogs` — reads every daily log from `from` to `to` (inclusive); unreadable ones are reported, not fatal.
-- `Logs.Final` — returns only the closed days.
-- `Logs.AppNames` — maps package → display name from the logs (latest wins).
-
-#### `internal/pulse/fixture/fixture.go`
-
-- `Write` — builds the sandbox and returns one summary line per pattern.
-- `prepare` — makes Out, refusing a folder that isn't an earlier fixture (it could be your vault).
-- `day` — makes one log; share < 1 scales a partial day. ago is days before Today (0 = Today).
-- `snapshots` — fakes every-30-minute snapshots (08:00–22:30) on a morning/lunch/evening curve.
-- `curve` — is the share of the day's steps done by minute m: bursts at 08–09, 12–13 and 18–19:30.
-- `dayShare` — is the share of the waking day (07:00–23:00) gone by hh:mm.
-- `summary`
-- `ago`
-- `save`
-- `hasPkg`
-- `shortName` — "com.google.android.youtube" → "youtube", or the fixture's display name.
-- `clock`
-- `clamp`
-- `round`
-- `containsInt`
-- `containsStr`
-
-#### `internal/pulse/goals.go`
-
-- `AppMetric` — is the metric for one tracked app.
-- `LoadGoals` — reads goals.md; missing is (defaults, false, nil).
-- `ParseGoals` — parses goals.md and fills defaults.
-- `Goals.GoalMetrics` — are the metrics that get goals: screen, each tracked app, steps, sleep.
-- `Goals.Clamp` — keeps v inside the metric's hard limits.
-- `Goals.Quiet` — reports whether "HH:MM" falls in the quiet window.
-- `Window.Contains` — reports whether hhmm is inside the window (start inclusive, end exclusive).
-- `GoalsFile` — is <rahi>/goals.md.
-
-#### `internal/pulse/intraday.go`
-
-- `IntradayFile` — is <rahi>/state/intraday-YYYYMMDD.yml.
-- `LoadIntraday` — reads one day's snapshots; missing gives an empty file.
-- `Intraday.Add` — records a snapshot, replacing one taken at the same minute (reruns stay idempotent).
-- `Intraday.StepsAt` — is the last known step count at or before hhmm.
-- `StepsStillToCome` — estimates the steps you'll still walk after hhmm today.
-- `minutes` — turns "HH:MM" into minutes since midnight (bad input → 0).
-- `atoi`
-- `MedianClock` — is the median of "HH:MM" values (empty when none).
-- `twoDigits`
-
-#### `internal/pulse/job.go`
-
-- `jobDirs` — are Pulse's folders from kronos.yml paths (kronos run --sandbox points them at one folder).
-- `pulseGoals` — reads goals.md, writing the commented default when it is missing.
-- `pulseDeliver` — sends one message on its channel and records it in sent.
-- `pulseSave` — writes a state file (YAML with a header line).
-- `pulseWrite` — writes Pulse's own files. A sandbox dry run (--sandbox) still writes them,
-- `day8` — is YYYYMMDD for ids.
-
-#### `internal/pulse/job_rollup.go`
-
-- `init` — registers the job
-- `pulseRollup`
-- `patternWarnings` — metrics over their baseline on day d that are on a strike pattern.
-- `saveState` — writes baseline.md only when something changed (then stamps `updated`).
-- `latestPerMetric` — keeps one warning per metric (the newest day), and none for a metric
-- `weeklyRollup` — Sunday is final → week rollup, then weekly goal adjustment.
-- `monthlyRollup` — the month's last day is final → month rollup.
-- `sendReports` — sends the latest weekly/monthly rollups not yet sent: Telegram (plain numbers
-- `loadRollup`
-- `pruneSnapshots` — removes intraday snapshot files older than `before`.
-- `lastN`
-- `containsStr`
-- `briefingAt` — is nimo_briefing's daily time ("M H * * *" → "HH:MM"), else 05:40.
-
-#### `internal/pulse/job_watch.go`
-
-- `init` — registers the job
-- `pulseWatch`
-- `appNudges` — tracked apps past their 7-day median today while on a strike pattern.
-- `stepNudge` — steps unlikely to reach today's target — soft after step_nudges.soft, final after .final.
-
-#### `internal/pulse/messages.go`
-
-- `Priority` — is a type's rank (0 first); reports are outside the cap and come last.
-- `SentFile` — is <rahi>/state/sent.yml.
-- `LoadSent` — reads sent.yml; missing gives an empty log.
-- `Sent.Has` — reports whether an id was already sent (or deferred).
-- `Sent.CountToday` — counts today's capped messages (reports excluded, deferred ones excluded).
-- `Sent.CountType` — counts today's messages of one type for one metric.
-- `Sent.SentSince` — reports whether a message of this type and metric was sent or deferred on/after `since`.
-- `Sent.Record` — adds a sent message.
-- `Sent.Deferred` — are warnings waiting for a day's briefing.
-- `Sent.Prune` — drops entries older than keep days.
-- `Plan` — orders candidates by priority and splits them into send-now and defer-to-briefing.
-- `InboxFile` — is <phone_inbox>/<id>.md.
-- `InboxMarkdown` — renders one inbox message: YAML frontmatter + body.
-- `LoadRead` — lists messages in inbox/read; RahiOS 0.0.5 fields (read_at, dismissed) when present,
-- `loadRead`
-- `BackedOff` — reports whether nudges of (type, metric) should pause today: the last 3 read nudges
-- `improved`
-- `firstN`
-- `Slug` — makes an id-safe name: "YouTube Music" → "youtube-music".
-- `Num` — formats a value for messages: 8421 → "8,421".
-
-#### `internal/pulse/rollup.go`
-
-- `WeeklyFile` — and MonthlyFile are the rollup paths.
-- `MonthlyFile`
-- `BuildRollup` — summarises the final days in [from, to].
-- `better` — a beats b for this metric.
-- `inPeriod` — does an ISO week label fall within [from, to]?
-- `ReportText` — is the plain-numbers report (Telegram until Omnimo can write prose).
-- `ReportShort` — is the Monday inbox version: one line per goal.
-- `Label` — is a metric's display name.
-- `Unit` — is a metric's unit.
-
 #### `internal/scheduler/run.go`
 
 - `Execute` — runs one job to completion and returns its error. It is used by
@@ -1167,6 +916,8 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `Scheduler.execute` — runs one queued request and reports how it went. Dry runs write no log file,
 - `Scheduler.fail`
 - `Scheduler.checkWatches`
+- `Scheduler.quiet` — is how long a watched file must stay unchanged before its job runs.
+- `Scheduler.putOff` — drops a queued run whose watched file has just changed; checkWatches queues it
 - `signature` — identifies a file version by size and modification time.
 - `Scheduler.superviseDaemons`
 - `Scheduler.startDaemon`
@@ -1194,6 +945,7 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `UniquePath` — returns dir/name, or dir/stem_1.ext, dir/stem_2.ext … if taken,
 - `splitExt` — mirrors pathlib's stem/suffix: ".bashrc" has no suffix,
 - `exists`
+- `Excluded` — rel (slash-separated) or its base name matches one of the patterns.
 
 #### `internal/store/pystr.go`
 
@@ -1304,7 +1056,6 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `Run` — fetches, compares with the stored values, stores and notifies on change.
 - `channels` — is options.notify, else the monitor's default.
 - `send` — delivers a message on every configured channel.
-- `phoneInbox` — drops one message into the phone's inbox (frontmatter title/from/date, like Pulse).
 - `load`
 - `save`
 - `same` — compares two values by their YAML form (what is stored).
@@ -1314,4 +1065,3 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `loadCounts`
 - `saveCounts`
 - `clip` — shortens text to n bytes on a line break (Telegram's limit is 4096).
-

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"gitlab.com/niharokz/kronos/internal/config"
 )
@@ -37,11 +38,14 @@ func humanSchedule(s string) string {
 		return s
 	}
 	min, hour, dom, mon, dow := f[0], f[1], f[2], f[3], f[4]
-	if dow != "*" {
-		return s
-	}
 	mins, okM := nums(min)
 	hours, okH := nums(hour)
+	if dow != "*" {
+		if d, err := strconv.Atoi(dow); err == nil && d >= 0 && d <= 7 && dom == "*" && mon == "*" && okM && okH && len(mins) == 1 && len(hours) == 1 {
+			return fmt.Sprintf("%s %02d:%02d", time.Weekday(d % 7).String()[:3], hours[0], mins[0])
+		}
+		return s
+	}
 	switch {
 	case okM && okH && dom == "*" && mon == "*":
 		var at []string
@@ -63,6 +67,12 @@ func humanSchedule(s string) string {
 			at = append(at, fmt.Sprintf(":%02d", m))
 		}
 		return "hourly at " + strings.Join(at, " and ")
+	case okM && len(mins) == 1 && dom == "*" && mon == "*":
+		if from, to, ok := strings.Cut(hour, "-"); ok && isNum(from) && isNum(to) {
+			a, _ := strconv.Atoi(from)
+			b, _ := strconv.Atoi(to)
+			return fmt.Sprintf("hourly at :%02d, %02d:%02d–%02d:%02d", mins[0], a, mins[0], b, mins[0])
+		}
 	case strings.HasPrefix(min, "*/") && dom == "*" && mon == "*":
 		every := strings.TrimPrefix(min, "*/")
 		if from, to, ok := strings.Cut(hour, "-"); ok && isNum(from) && isNum(to) {

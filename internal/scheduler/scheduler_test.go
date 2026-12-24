@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,11 @@ func init() {
 	job.Register("test_fail", func(c *job.Ctx) error { return errors.New("something broke") })
 	job.Register("test_panic", func(c *job.Ctx) error { panic("boom") })
 	job.Register("test_slow", func(c *job.Ctx) error { time.Sleep(3 * time.Second); return nil })
+	job.Register("test_block", func(c *job.Ctx) error { <-release; return nil })
 }
+
+// release lets one test_block run end.
+var release = make(chan struct{})
 
 func testConfig(t *testing.T, jobs string) (*config.Config, string) {
 	t.Helper()
@@ -185,6 +190,102 @@ func TestWatchTriggersAfterQuietPeriod(t *testing.T) {
 	}
 }
 
+// A change that arrives while another job runs waits for that job and starts right after it;
+// so does a cron slot. Two jobs never run at the same time.
+func TestChangeDuringAnotherJobRunsAfterIt(t *testing.T) {
+	drafts := filepath.Join(t.TempDir(), "events.md")
+	cfg, _ := testConfig(t, "  test_block: {schedule: '@manual'}\n  test_ok: {schedule: '17 * * * *', watch: ["+drafts+"]}\n  test_fail: {schedule: '58 3 * * *'}\n")
+	s := New(cfg, io.Discard)
+	rec := &recorder{ready: make(chan struct{}), started: make(chan Info, 8), finished: make(chan Info, 8)}
+	s.SetHooks(rec)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go s.worker(ctx, done)
+	t.Cleanup(func() { cancel(); <-done })
+
+	s.enqueue(s.task("test_block"), "")
+	<-rec.started
+	os.WriteFile(drafts, []byte("v1"), 0o644)
+	t0 := time.Now()
+	s.checkWatches(t0)
+	s.checkWatches(t0.Add(11 * time.Second)) // quiet: queued behind the running job
+	s.mu.Lock()
+	s.task("test_fail").next = t0
+	s.mu.Unlock()
+	s.enqueueDue(t0)
+	if !s.Busy("test_ok") || !s.Busy("test_fail") || len(rec.started) != 0 {
+		t.Fatalf("queued %v %v, started %d", s.Busy("test_ok"), s.Busy("test_fail"), len(rec.started))
+	}
+	release <- struct{}{}
+	for _, want := range []string{"test_block", "test_ok", "test_fail"} {
+		if f := <-rec.finished; f.Job != want {
+			t.Errorf("finished %s, want %s", f.Job, want)
+		}
+	}
+	if st := <-rec.started; st.Reason != "changed: events.md" {
+		t.Errorf("reason %q", st.Reason)
+	}
+}
+
+// A job that writes its own watched file is not started again by it.
+func TestOwnWritesDoNotTrigger(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "own.md")
+	cfg, _ := testConfig(t, "  own: {schedule: '@manual', watch: ["+file+"], command: [sh, -c, 'echo x >> "+file+"']}\n")
+	s := New(cfg, io.Discard)
+	rec := &recorder{ready: make(chan struct{}), started: make(chan Info, 8), finished: make(chan Info, 8)}
+	s.SetHooks(rec)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go s.worker(ctx, done)
+	t.Cleanup(func() { cancel(); <-done })
+	s.enqueue(s.tasks[0], "")
+	if f := <-rec.finished; f.Err != nil {
+		t.Fatal(f.Err)
+	}
+	now := time.Now()
+	s.checkWatches(now)
+	s.checkWatches(now.Add(11 * time.Second))
+	if s.Busy("own") || len(rec.started) != 1 {
+		t.Error("started again by its own write")
+	}
+}
+
+// A file that changes while its run waits in the queue puts the run off until it is quiet;
+// a request from Natlas still runs at once.
+func TestRunIsPutOffWhileFileChanges(t *testing.T) {
+	drafts := filepath.Join(t.TempDir(), "events.md")
+	cfg, _ := testConfig(t, "  test_ok: {schedule: '17 * * * *', watch: ["+drafts+"]}\n")
+	s := New(cfg, io.Discard)
+	tk := s.tasks[0]
+	now := time.Now()
+
+	s.enqueue(tk, "")
+	req := <-s.queue
+	if s.putOff(req, now) {
+		t.Fatal("an unchanged file put the run off")
+	}
+	os.WriteFile(drafts, []byte("v1"), 0o644)
+	if !s.putOff(req, now) || tk.busy || tk.next.IsZero() {
+		t.Fatalf("not put off: busy=%v next=%v", tk.busy, tk.next)
+	}
+	s.checkWatches(now.Add(5 * time.Second))
+	if len(s.queue) != 0 {
+		t.Fatal("ran before the file was quiet")
+	}
+	s.checkWatches(now.Add(10 * time.Second))
+	if len(s.queue) != 1 {
+		t.Fatal("not started once the file was quiet")
+	}
+	req = <-s.queue
+	if s.putOff(req, now.Add(11*time.Second)) {
+		t.Fatal("put off again although the file is quiet")
+	}
+	os.WriteFile(drafts, []byte("v2 longer"), 0o644)
+	if s.putOff(request{t: tk, ticket: "t1"}, now) {
+		t.Fatal("a Natlas request was put off")
+	}
+}
+
 // skip_if_busy: a due slot is skipped (not queued) while another job runs; otherwise it queues.
 func TestSkipIfBusy(t *testing.T) {
 	cfg, _ := testConfig(t, "  test_ok: {schedule: '0 * * * *', skip_if_busy: true}\n")
@@ -232,13 +333,14 @@ func (r *recorder) JobFinished(i Info) { r.finished <- i }
 // Submit runs a job on request: hooks see start and end with the run's log tail; a dry run
 // records no state and sends no alert; a busy or start-up job is refused.
 func TestSubmitAndHooks(t *testing.T) {
-	cfg, dir := testConfig(t, "  test_ok: {schedule: '@manual'}\n  test_fail: {schedule: '0 4 * * *'}\n  test_slow: {schedule: '@manual'}\n  hello: {schedule: '@startup', command: [true]}\n")
+	cfg, dir := testConfig(t, "  test_ok: {schedule: '@manual'}\n  test_fail: {schedule: '0 4 * * *'}\n  test_block: {schedule: '@manual'}\n  hello: {schedule: '@startup', command: [true]}\n")
 	s := New(cfg, &bytes.Buffer{})
 	rec := &recorder{ready: make(chan struct{}), started: make(chan Info, 8), finished: make(chan Info, 8)}
 	s.SetHooks(rec)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go s.Run(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); s.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done }) // Run still writes logs and state until it returns; the temp folder goes after that
 	<-rec.ready
 	<-rec.started // the @startup job
 	<-rec.finished
@@ -269,10 +371,11 @@ func TestSubmitAndHooks(t *testing.T) {
 		t.Errorf("dry run alerted: %v", msgs)
 	}
 
-	if err := s.Submit("test_slow", false, "t3"); err != nil {
+	if err := s.Submit("test_block", false, "t3"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Submit("test_slow", false, "t4"); !errors.Is(err, ErrBusy) {
+	<-rec.started
+	if err := s.Submit("test_block", false, "t4"); !errors.Is(err, ErrBusy) {
 		t.Errorf("second submit: %v", err)
 	}
 	if err := s.Submit("hello", false, "t5"); !errors.Is(err, ErrNotAJob) {
@@ -284,6 +387,7 @@ func TestSubmitAndHooks(t *testing.T) {
 	if s.NextRun("test_fail").IsZero() || !s.Scheduled("test_ok") || s.Scheduled("nope") {
 		t.Error("NextRun/Scheduled")
 	}
+	release <- struct{}{}
 }
 
 // Tail keeps the last lines and works out skip/ok/fail.

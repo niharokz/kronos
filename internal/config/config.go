@@ -60,7 +60,7 @@ type Job struct {
 	Name        string         `yaml:"-"`
 	Schedule    string         `yaml:"schedule"`     // cron (5 fields) | @startup | @daemon | @manual
 	Title       string         `yaml:"title"`        // short name shown in Natlas (default: the job name)
-	Group       string         `yaml:"group"`        // section in Natlas: start, nightly, morning, monitors, phone, places
+	Group       string         `yaml:"group"`        // section in Natlas: start, nightly, morning, monitors, phone
 	Description string         `yaml:"description"`  // one line: what the job does
 	Natlas      string         `yaml:"natlas"`       // run | dry | off; empty = natlas.default
 	Enabled     *bool          `yaml:"enabled"`      // default true
@@ -113,17 +113,13 @@ var defaultPaths = map[string]string{
 	"subscriptions":  "data/subscription.md",
 	"calendar":       "data/calendar.md",       // Google Calendar copy (calendar_sync writes)
 	"calendar_local": "data/calendar-local.md", // your own entries (Natlas "My calendar")
-	"locations":      "data/location.md",       // saved places (Kshan, Natlas, maps_import)
 	"inbox":          "inbox",
 	"archive":        "archive",
 	"daily":          "inbox/daily.md",
 	"finance_inbox":  "data/finance/inbox",
-	"natlas":         "data/kronos",            // jobs.md, runs.md, location.kml, inbox/maps/
-	"maps_inbox":     "data/kronos/inbox/maps", // drop Google Takeout files here (maps_import)
-	"pulse":          "logs/pulse",             // Pulse's own files: goals, baseline, state, rollups
-	"daily_logs":     "logs/kshan/daily",       // phone daily logs (Kshan writes)
-	"phone_inbox":    "logs/kshan/inbox",       // messages for the phone (Kshan Inbox widget)
-	"kshan_events":   "logs/kshan/events.md",   // event drafts from the phone
+	"natlas":         "data/kronos",          // jobs.md, runs.md, plugin.yml
+	"phone_inbox":    "logs/kshan/inbox",     // messages for the phone (Kshan Inbox widget)
+	"kshan_events":   "logs/kshan/events.md", // event drafts from the phone
 	"watch":          "logs/watch",
 }
 

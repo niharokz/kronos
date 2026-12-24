@@ -1,5 +1,5 @@
 # Checks every push and merge request: formatting, vet, tests, version, nothing private, a build.
-image: golang:1.23-alpine
+image: golang:1.27-alpine
 
 variables:
   CGO_ENABLED: "0"

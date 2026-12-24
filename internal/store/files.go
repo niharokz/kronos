@@ -65,3 +65,18 @@ func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
 }
+
+// Excluded: rel (slash-separated) or its base name matches one of the patterns.
+func Excluded(rel string, patterns []string) bool {
+	base := rel[strings.LastIndex(rel, "/")+1:]
+	for _, p := range patterns {
+		p = strings.Trim(filepath.ToSlash(p), "/")
+		if ok, _ := filepath.Match(p, rel); ok {
+			return true
+		}
+		if ok, _ := filepath.Match(p, base); ok {
+			return true
+		}
+	}
+	return false
+}

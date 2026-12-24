@@ -8,7 +8,8 @@
 //	@manual       never on its own — only `kronos run <job>` or a watch
 //
 // Any job can also have watch: [files] — it then also runs ~10–20 s after
-// one of those files changes (debounced, so a burst of saves runs it once).
+// one of those files changes (debounced, so a burst of saves runs it once). A
+// run whose file changes while it waits in the queue is put off until it is quiet again.
 //
 // Jobs run one at a time, in the order they become due, exactly like
 // Taskmaster: a job's next run is computed from when it finished, so an
@@ -372,6 +373,9 @@ func (s *Scheduler) worker(ctx context.Context, done chan<- struct{}) {
 		case <-ctx.Done():
 			return
 		case req := <-s.queue:
+			if s.putOff(req, time.Now()) {
+				continue
+			}
 			s.mu.Lock()
 			s.running = true
 			s.mu.Unlock()
@@ -454,7 +458,7 @@ func (s *Scheduler) checkWatches(now time.Time) {
 			switch {
 			case sig != w.sig:
 				w.sig, w.pending, w.changedAt = sig, true, now
-			case w.pending && now.Sub(w.changedAt) >= time.Duration(s.cfg.Settings.TickSeconds)*time.Second:
+			case w.pending && now.Sub(w.changedAt) >= s.quiet():
 				w.pending, fire = false, true
 			}
 			s.mu.Unlock()
@@ -464,6 +468,37 @@ func (s *Scheduler) checkWatches(now time.Time) {
 			}
 		}
 	}
+}
+
+// quiet is how long a watched file must stay unchanged before its job runs.
+func (s *Scheduler) quiet() time.Duration {
+	return time.Duration(s.cfg.Settings.TickSeconds) * time.Second // kronos.yml: settings.tick_seconds
+}
+
+// putOff drops a queued run whose watched file has just changed; checkWatches queues it
+// again once the file is quiet. A run asked for by hand (Natlas) is never put off.
+func (s *Scheduler) putOff(req request, now time.Time) bool {
+	t := req.t
+	if req.ticket != "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wait := false
+	for _, w := range t.watches {
+		if sig := signature(w.path); sig != w.sig {
+			w.sig, w.pending, w.changedAt = sig, true, now
+		}
+		wait = wait || w.pending && now.Sub(w.changedAt) < s.quiet()
+	}
+	if !wait {
+		return false
+	}
+	t.busy = false
+	if t.kind == Cron {
+		t.next = t.sched.Next(now)
+	}
+	return true
 }
 
 // signature identifies a file version by size and modification time.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gitlab.com/niharokz/kronos/internal/job"
+	"gitlab.com/niharokz/kronos/internal/store"
 )
 
 // notes_backup packs the notes vault into one .tar.gz in the backups folder.
@@ -161,10 +162,10 @@ func walk(c *job.Ctx, src, skipDir string, exclude []string, tw *tar.Writer) (st
 			}
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		if d.IsDir() && (path == skipDir || excluded(rel, exclude)) {
+		if d.IsDir() && (path == skipDir || store.Excluded(rel, exclude)) {
 			return filepath.SkipDir
 		}
-		if excluded(rel, exclude) || syncthingTemp(d.Name()) {
+		if store.Excluded(rel, exclude) || syncthingTemp(d.Name()) {
 			return nil
 		}
 		info, err := d.Info()
@@ -322,21 +323,6 @@ func removeStaleTmp(c *job.Ctx, dir, prefix string) {
 			c.Log.Info("Removed unfinished %s", filepath.Base(m))
 		}
 	}
-}
-
-// excluded: rel (slash-separated) or its base name matches one of the patterns.
-func excluded(rel string, patterns []string) bool {
-	base := rel[strings.LastIndex(rel, "/")+1:]
-	for _, p := range patterns {
-		p = strings.Trim(filepath.ToSlash(p), "/")
-		if ok, _ := filepath.Match(p, rel); ok {
-			return true
-		}
-		if ok, _ := filepath.Match(p, base); ok {
-			return true
-		}
-	}
-	return false
 }
 
 func syncthingTemp(name string) bool {

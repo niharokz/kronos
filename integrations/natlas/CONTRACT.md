@@ -25,7 +25,7 @@ folder as soon as `natlas.yml` lists `kronos`, and the phone app finds it in the
 ```yaml
 # Kronos jobs for Natlas — written only by Kronos (read-only in Natlas). …
 updated: '2026-12-24 18:40:05'   # when Kronos last wrote the file
-kronos: 1.2.5                    # Kronos version
+kronos: 1.2.6                    # Kronos version
 jobs:
   - id: calendar_sync
     …
@@ -37,9 +37,9 @@ One record per job in `kronos.yml`, in its order (the run order), switched-off j
 |---|---|---|
 | `id` | text | the job name (`kronos.yml` key); unique |
 | `title` | text | short name (`title:`, else the name with spaces) |
-| `group` | text | `start`, `nightly`, `morning`, `monitors`, `phone`, `places` or `other` |
+| `group` | text | `start`, `nightly`, `morning`, `monitors`, `phone` or `other` |
 | `description` | text | one line: what the job does |
-| `schedule` | text | in words: `daily 03:55`, `hourly at :10`, `daily 09:40, 15:40, 21:40`, `every 30 min, 08:00–22:59`, `1 Jan 03:45`, `at start`, `on request`; `, at start` / `, on change` appended when it also runs then |
+| `schedule` | text | in words: `daily 03:55`, `hourly at :10`, `daily 09:40, 15:40, 21:40`, `hourly at :20, 05:20–23:20`, `every 30 min, 08:00–22:59`, `Mon 11:35`, `1 Jan 03:45`, `at start`, `on request`; `, at start` / `, on change` appended when it also runs then |
 | `cron` | text | the schedule as written (`55 3 * * *`, `@startup`) |
 | `enabled` | bool | false = switched off in `kronos.yml` |
 | `natlas_run` | bool | Natlas may send a request (its Run now / Dry run buttons are enabled) |

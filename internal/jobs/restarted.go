@@ -5,24 +5,36 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gitlab.com/niharokz/kronos/internal/job"
 	"gitlab.com/niharokz/kronos/internal/outbox"
 )
 
-// restarted sends a Telegram notice when Kronos starts, with the time, host
-// uptime (tells a host reboot apart from a container restart) and RAM.
+// restarted sends a Telegram notice when Kronos starts after a host reboot, with
+// the time, host uptime and RAM. A container restart (host up for longer) sends nothing.
 //
 // Options: label (default "Nimory") — the host name shown in the message.
 
 func init() { job.Register("restarted", restarted) }
 
+// rebootWindow is how long after a boot a start still counts as a reboot.
+const rebootWindow = 10 * time.Minute
+
+// uptimeFile is a variable so tests can use their own.
+var uptimeFile = "/proc/uptime"
+
 func restarted(c *job.Ctx) error {
-	used, total, percent, err := ramUsage()
+	up, err := hostUptime()
 	if err != nil {
 		return err
 	}
-	uptime, err := hostUptime()
+	uptime := fmt.Sprintf("%dh %dm", int(up.Hours()), int(up.Minutes())%60)
+	if up >= rebootWindow {
+		c.Log.Skip("Host up for %s – not a reboot, no notice", uptime)
+		return nil
+	}
+	used, total, percent, err := ramUsage()
 	if err != nil {
 		return err
 	}
@@ -61,16 +73,16 @@ func ramUsage() (used, total, percent float64, err error) {
 	return used, total, used / total * 100, nil
 }
 
-// hostUptime is "Xh Ym" from /proc/uptime (not namespaced: the host's uptime).
-func hostUptime() (string, error) {
-	raw, err := os.ReadFile("/proc/uptime")
+// hostUptime reads /proc/uptime (not namespaced: the host's uptime).
+func hostUptime() (time.Duration, error) {
+	raw, err := os.ReadFile(uptimeFile)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
-	secs, err := strconv.ParseFloat(strings.Fields(string(raw))[0], 64)
+	first, _, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
+	secs, err := strconv.ParseFloat(first, 64)
 	if err != nil {
-		return "", err
+		return 0, fmt.Errorf("cannot read %s: %v", uptimeFile, err)
 	}
-	s := int(secs)
-	return fmt.Sprintf("%dh %dm", s/3600, s%3600/60), nil
+	return time.Duration(secs * float64(time.Second)), nil
 }

@@ -1,6 +1,6 @@
 module gitlab.com/niharokz/kronos
 
-go 1.23
+go 1.27
 
 // yaml.v3 is fetched from its GitHub mirror (same source as gopkg.in) so the build
 // only needs github.com; drop these two lines to fetch from gopkg.in directly.

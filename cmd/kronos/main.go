@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -24,10 +23,8 @@ import (
 	"gitlab.com/niharokz/kronos/internal/job"
 	_ "gitlab.com/niharokz/kronos/internal/jobs"  // registers the vault jobs
 	_ "gitlab.com/niharokz/kronos/internal/kshan" // registers kshan_*
-	_ "gitlab.com/niharokz/kronos/internal/maps"  // registers maps_import, maps_export
 	"gitlab.com/niharokz/kronos/internal/natlas"
 	"gitlab.com/niharokz/kronos/internal/outbox"
-	"gitlab.com/niharokz/kronos/internal/pulse" // registers pulse_*
 	"gitlab.com/niharokz/kronos/internal/scheduler"
 	"gitlab.com/niharokz/kronos/internal/state"
 	_ "gitlab.com/niharokz/kronos/internal/watch" // registers the watch_* monitors
@@ -38,9 +35,7 @@ const usage = `kronos — Nimory's job scheduler
 Usage:
   kronos serve                       run the scheduler (the container's main process)
   kronos run <job> [--dry-run]       run one job now; --dry-run prints what would change
-             [--now 'YYYY-MM-DD HH:MM']   pretend it is this time (needs --dry-run or --sandbox)
-             [--sandbox DIR]              Pulse jobs only: use a test folder (old name: --rahi-path)
-  kronos pulse-fixture --out DIR [...]   write fake Rahi logs for testing Pulse (--help for options)
+             [--now 'YYYY-MM-DD HH:MM']   pretend it is this time (needs --dry-run)
   kronos list                        jobs, schedules, next and last runs
   kronos next [n]                    the next n scheduled runs (default 10)
   kronos health                      PASS/FAIL per job; exit 1 if any job failed or missed a run
@@ -74,8 +69,6 @@ func main() {
 	case "help", "-h", "--help":
 		fmt.Println(usage)
 		return
-	case "pulse-fixture": // no kronos.yml needed
-		os.Exit(pulseFixture(args))
 	case "natlas-plugin":
 		os.Stdout.Write(plugin.PluginYML)
 		return
@@ -130,8 +123,6 @@ func runJob(cfg *config.Config, args []string) int {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "print what would change without changing anything")
 	nowFlag := fs.String("now", "", "pretend it is this local time: 'YYYY-MM-DD HH:MM'")
-	sandbox := fs.String("sandbox", "", "Pulse test folder (daily/, inbox/, Pulse files) instead of the real paths")
-	fs.StringVar(sandbox, "rahi-path", "", "old name of --sandbox")
 	name, rest := "", args
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		name, rest = rest[0], rest[1:]
@@ -141,15 +132,14 @@ func runJob(cfg *config.Config, args []string) int {
 		name = fs.Arg(0)
 	}
 	if name == "" {
-		fmt.Fprintln(os.Stderr, "Usage: kronos run <job> [--dry-run] [--now 'YYYY-MM-DD HH:MM'] [--sandbox DIR]")
+		fmt.Fprintln(os.Stderr, "Usage: kronos run <job> [--dry-run] [--now 'YYYY-MM-DD HH:MM']")
 		return 2
 	}
-	opt, err := testOptions(cfg, name, *dry, *nowFlag, *sandbox)
+	opt, err := testOptions(*dry, *nowFlag)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kronos:", err)
 		return 2
 	}
-	test := !opt.Now.IsZero() || opt.Sandbox // never touches the real log or state
 
 	j, ok := cfg.Job(name)
 	if !ok {
@@ -161,11 +151,7 @@ func runJob(cfg *config.Config, args []string) int {
 	}
 
 	logDir := cfg.Paths["logs"] // kronos.yml: paths.logs
-	switch {
-	case opt.Sandbox:
-		logDir = ""
-		fmt.Printf("Test run of %s in %s (Telegram → %s)\n", name, *sandbox, cfg.Paths["outbox"])
-	case *dry:
+	if *dry {
 		logDir = ""
 		fmt.Printf("Dry run of %s — nothing will be changed.\n", name)
 	}
@@ -177,7 +163,7 @@ func runJob(cfg *config.Config, args []string) int {
 
 	started := time.Now()
 	err = scheduler.ExecuteWith(cfg, j, opt, os.Stdout)
-	if !*dry && !test {
+	if !*dry {
 		if recErr := state.Record(cfg.Paths["state"], name, started, time.Since(started), err); recErr != nil {
 			logger.Warn("State not saved: %v", recErr)
 		}
@@ -190,34 +176,20 @@ func runJob(cfg *config.Config, args []string) int {
 	return 0
 }
 
-// testOptions turns the test flags into run options. --sandbox points Pulse's folders
-// (pulse, daily_logs, phone_inbox) at one test folder and moves the outbox and logs there too,
-// so nothing reaches Telegram, the phone or your logs.
-func testOptions(cfg *config.Config, name string, dry bool, now, sandbox string) (scheduler.Options, error) {
+// testOptions turns the test flags into run options; --now is only allowed in a dry run.
+func testOptions(dry bool, now string) (scheduler.Options, error) {
 	o := scheduler.Options{DryRun: dry, Reason: "manual"}
-	if sandbox != "" {
-		if !strings.HasPrefix(name, "pulse_") {
-			return o, fmt.Errorf("--sandbox is for the pulse_* jobs (other jobs would still touch real paths)")
-		}
-		abs, err := filepath.Abs(sandbox)
-		if err != nil {
-			return o, err
-		}
-		pulse.SandboxPaths(cfg.Paths, abs)
-		cfg.Paths["outbox"] = filepath.Join(abs, "_outbox")
-		cfg.Paths["logs"] = ""
-		o.Sandbox = true
+	if now == "" {
+		return o, nil
 	}
-	if now != "" {
-		t, err := time.ParseInLocation("2006-01-02 15:04", now, time.Local)
-		if err != nil {
-			return o, fmt.Errorf("--now %q: want 'YYYY-MM-DD HH:MM'", now)
-		}
-		if !dry && !o.Sandbox {
-			return o, fmt.Errorf("--now on real data needs --dry-run (or use --sandbox)")
-		}
-		o.Now = t
+	t, err := time.ParseInLocation("2006-01-02 15:04", now, time.Local)
+	if err != nil {
+		return o, fmt.Errorf("--now %q: want 'YYYY-MM-DD HH:MM'", now)
 	}
+	if !dry {
+		return o, fmt.Errorf("--now needs --dry-run")
+	}
+	o.Now = t
 	return o, nil
 }
 

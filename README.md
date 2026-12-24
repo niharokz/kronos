@@ -16,11 +16,9 @@ A small, modular **job scheduler** for a self-hosted homelab — one static Go b
 - [How it works](#how-it-works)
 - [Included jobs](#included-jobs)
 - [Data files](#data-files)
-- [Pulse — digital + health coach](#pulse--digital--health-coach)
-  - [Testing Pulse](#testing-pulse)
+- [Vault check](#vault-check)
 - [Kshan — the phone's widgets](#kshan--the-phones-widgets)
 - [Natlas — the Kronos tab](#natlas--the-kronos-tab)
-- [Places — Google Maps saved places](#places--google-maps-saved-places)
 - [Monitors — watch_*](#monitors--watch_)
 - [Setup](#setup)
 - [Configuration](#configuration)
@@ -43,7 +41,7 @@ A small, modular **job scheduler** for a self-hosted homelab — one static Go b
 | `@daemon` | Kept running; restarted 30 s after it exits; gives up after 5 crashes. |
 | `@manual` | Only via `kronos run <job>` (or a watch, below). |
 
-Any job can also have `watch: [files]`: it then runs again ~10–20 s after one of those files changes (debounced, so a burst of saves triggers one run).
+Any job can also have `watch: [files]`: it then runs again ~10–20 s after one of those files changes (debounced, so a burst of saves triggers one run). If the file changes again while the run waits in the queue, the run waits until the file is quiet.
 
 **Execution model**
 
@@ -64,31 +62,27 @@ Listed in the order they run. "Natlas" is what the Natlas tab may start: **run**
 
 | Job | Default schedule | What it does | Natlas |
 |---|---|---|---|
-| `restarted` | at start | Telegram notice with time, host uptime (tells a host reboot from a container restart) and RAM. | off |
-| `untitled_import` | daily 02:05 | Appends every `*untitled*` inbox file to `note.md` under a dated heading, then deletes the original. | dry |
+| `restarted` | at start, after a host reboot | Telegram notice with time, host uptime and RAM, only when the host has been up for less than 10 minutes. A container restart sends nothing. | off |
 | `inbox_archive` | daily 02:15 | Moves inbox files not modified for 30 days to the archive, never overwriting (`todo.md` → `todo_1.md`). | dry |
 | `event_archive` | daily 02:25 | Moves closed one-time events older than 30 days into a backup file. | dry |
 | `subscription_update` | daily 02:35 | Rolls overdue due dates forward by their cycle; a subscription due **today** gets a one-time `pending` event. | run |
 | `arthik_subscriptions` | daily 02:45 | Subscriptions that fall due become drafts in Arthik's inbox (`data/finance/inbox/kronos.md`); drafts older than 60 days are dropped. | dry |
 | `event_update` | daily 02:55 | Overdue one-time events → today as `pending`; overdue recurring → next date; closed recurring → reopened; purges closed one-time events after a year; sorts. | dry |
-| `calendar_sync` | daily 03:15 | Copies every visible Google Calendar (your events, contact birthdays, holidays, shared calendars) into `calendar.md` — read-only API, 7 days back to 365 ahead. | run |
+| `calendar_sync` | daily 03:15 and 13:15 | Copies every visible Google Calendar (your events, contact birthdays, holidays, shared calendars) into `calendar.md` — read-only API, 7 days back to 365 ahead. | run |
 | `daily_update` | daily 03:35 | Writes the agenda: **Overdue**, **Due Today**, **Upcoming (7 days)** — events, subscriptions, `calendar.md` and your own `calendar-local.md` (lines start with the category, e.g. `BIRTHDAY- Asha`, `REMINDER- Renew passport`). | run |
 | `archive_rollover` | 1 Jan 03:45 | Moves loose archive files into a folder named after the previous year. | off |
 | `notes_backup` | daily 03:55 | The whole vault → one `notes_YYYYMMDD_HHMMSS.tar.gz` in the backups folder (`.env KRONOS_BACKUP`), read back and checked before it is kept; archives older than 30 days are deleted after a good backup. | run |
-| `maps_import` | daily 04:25 + when a file is dropped | Google Takeout files dropped into `data/kronos/inbox/maps/` become new places in `location.md` (see [Places](#places--google-maps-saved-places)). | run |
-| `maps_export` | daily 04:35 + when `location.md` changes | Writes `location.md` as `data/kronos/location.kml` for Google My Maps, Organic Maps or OsmAnd. | run |
-| `nimo_briefing` | daily 05:40 | Sends the agenda as a *briefing* — the bot posts it and adds an AI commentary. With Pulse set up, its brief (yesterday's verdict, today's targets) is appended. | run |
+| `vault_check` | daily 03:58, after the backup | Looks for Syncthing conflict copies and for data files that are broken or missing; tells you their names (see [Vault check](#vault-check)). Only reads the vault. | run |
+| `nimo_briefing` | daily 05:40 | Sends the agenda as a *briefing* — the bot posts it and adds an AI commentary. | run |
 | `watch_rewards` | 09:40, 15:40, 21:40 | Monitor: new items and points changes in the public Microsoft Rewards (India) catalog. | run |
 | `watch_gold` | daily 11:15 | Monitor: gold rate per gram for your city (`.env KRONOS_CITY`, default 22K). | run |
-| `watch_domains` | daily 11:35 | Monitor: cheapest registrar per TLD (default `.ar`, transfer + 1st renewal). | run |
-| `pulse_watch` | every 30 min, 08:00–22:30 | Pulse: snapshots today's phone log; nudges an app past its usual while on a strike pattern, and steps when you're unlikely to finish. | run |
-| `pulse_rollup` | hourly at :10 | Pulse: for each phone day that turned final — baselines, self-tightening goals, pattern warnings, weekly/monthly rollups and reports; refreshes the briefing part. | run |
-| `kshan_events` | every 30 min at :17/:47 | Kshan: event drafts typed on the phone (`e dentist fri 5pm`) become events in `event.md`. | run |
-| `kshan_weather` | hourly at :20, at start, and when the phone's location changes | Kshan: weather for the phone's location from open-meteo into `logs/kshan/weather/weather.md` for the Clock widget. | run |
+| `watch_domains` | Monday 11:35 | Monitor: cheapest registrar per TLD (default `.ar`, transfer + 1st renewal). | run |
+| `kshan_events` | when the phone's `events.md` changes, and hourly at :17 as a backup | Kshan: event drafts typed on the phone (`e dentist fri 5pm`) become events in `event.md`. | run |
+| `kshan_weather` | hourly at :20 from 05:20 to 23:20, at start, and when the phone's location changes | Kshan: weather for the phone's location from open-meteo into `logs/kshan/weather/weather.md` for the Clock widget. | run |
 
-The defaults are spread so that **no two jobs share a minute**: lanes at :00/:30 (`pulse_watch`), :10 (`pulse_rollup`), :17/:47 (`kshan_events`) and :20 (`kshan_weather`), and the nightly jobs 10 minutes apart in dependency order (subscriptions before Arthik drafts and events, everything before the agenda, the backup after the vault jobs, the agenda and Pulse before the briefing). `kronos.yml.example` lists the jobs in the order they run — start, the day's jobs by time, then the hourly lanes — with each job's `title`, `group`, `description`, Natlas mode and every option default.
+The defaults are spread so that **no two jobs share a minute**: lanes at :17 (`kshan_events`) and :20 (`kshan_weather`), and the nightly jobs 10 minutes apart in dependency order (subscriptions before Arthik drafts and events, everything before the agenda, the backup after the vault jobs, the vault check after the backup, the agenda before the briefing). `kronos.yml.example` lists the jobs in the order they run — start, the day's jobs by time, then the hourly lanes — with each job's `title`, `group`, `description`, Natlas mode and every option default.
 
-`kronos jobs` lists the built-in jobs; options per job are documented at the top of its file (`internal/jobs/`, `internal/backup/`, `internal/maps/`, `internal/pulse/job_*.go`, `internal/kshan/`, `internal/watch/`).
+`kronos jobs` lists the built-in jobs; options per job are documented at the top of its file (`internal/jobs/`, `internal/backup/`, `internal/kshan/`, `internal/watch/`).
 
 ---
 
@@ -181,88 +175,23 @@ Read by `daily_update` with the same rules as `calendar.md` (`end` for multi-day
 
 ---
 
-## Pulse — digital + health coach
+## Vault check
 
-Pulse reads the daily logs written by the phone — **Kshan** (`paths.daily_logs`, default `logs/kshan/daily/YYYYMMDD.md`; RahiOS's old `logs/rahi/daily/` is read only if you set `paths.daily_logs_old`) — never modifies them, and coaches with deterministic rules — no AI decides anything. Fields a log doesn't have (Kshan has no `mindful`, `modes`, `created`) count as missing, never zero.
+`vault_check` runs every night at 03:58, behind `notes_backup` in the queue, and looks for:
 
-| File (under `paths.pulse`, default `logs/pulse/`) | Written by | What |
+- **Syncthing conflict copies** (`*.sync-conflict-*`) anywhere in the vault.
+- **Files that cannot be read or parsed:** `event.md`, `subscription.md`, `calendar.md`, `calendar-local.md`, `location.md`, `bookmark.md`, `data/kronos/runs.md`, and Kshan's `events.md` and `weather/location.md`. Each is read by the parser its job uses; `location.md` and `bookmark.md` only need to be valid YAML.
+- **Missing files** that a switched-on job needs: `event.md`, `subscription.md`, and `calendar.md` while `calendar_sync` is on.
+
+Problems give one Telegram message and one card in the phone's inbox, with file names only. Nothing found, nothing sent. The job never changes, moves or deletes a vault file.
+
+| Option | Default | |
 |---|---|---|
-| `goals.md` | you (Kronos creates a commented default once) | hard limits, `tracked_apps`, quiet hours, daily message cap, step-nudge times |
-| `baseline.md` | `pulse_rollup` | 7/28-day medians (weekday and weekend apart), goals with their history, what is rolled up |
-| `state/intraday-YYYYMMDD.yml` | `pulse_watch` | one snapshot per run (kept 90 days) — the step forecast learns from them |
-| `state/sent.yml` | both | every message: dedup, daily cap, feedback (90 days) |
-| `state/brief.yml` | `pulse_rollup` | the Pulse part of today's morning briefing |
-| `weekly/YYYY-Www.md`, `monthly/YYYYMM.md` | `pulse_rollup` | averages, medians, best/worst day, goal days, per-app totals, strikes, goal changes, unlocks |
-| `<paths.phone_inbox>/<id>.md` | both | nudges and the short weekly report in the phone's Inbox widget (default `logs/kshan/inbox/`) |
+| `exclude` | `[]` | folders to skip whole, by vault path or name, e.g. `[.stversions]` if Syncthing keeps old versions in the vault |
+| `notify` | `[telegram, phone]` | where problems go |
+| `location_file` | `data/location.md` | the saved-places file (Kshan and Natlas own it) |
 
-**Rules**
-- **Missing ≠ 0:** null values and `health_error` days are left out. Pulse only observes until 7 days are logged.
-- **Goals:** screen time, each tracked app, steps, sleep. Each starts at your 28-day median. A week whose median meets the goal tightens it 5%; two missed weeks in a row loosen it 5% (never past the start). Goals always stay within `limits`.
-- **Today's target:** after a day worse than your baseline, yesterday ∓10% — never stricter than the goal.
-- **Strikes:** a day is *over* at >125% of baseline (<75% for steps and sleep). One over day is mentioned in the briefing; 2 of the last 3 or 3 of the last 7 is a Telegram warning (once per metric per 3 days).
-- **Nudges** (phone inbox):
-  - an app past its 7-day median while on a strike pattern — once per app per day;
-  - steps when you're unlikely to finish — at most a soft and a final nudge, silent once reached. The forecast spreads your usual total over waking hours until 14 goal days of snapshots exist, then uses what you typically walk after that time of day.
-- **Budget:** `max_messages_per_day` (reports excluded) and no messages in quiet hours. A pattern warning is never dropped; it moves to the next briefing.
-- **Feedback:** if the last 3 nudges of a kind were dismissed (✓ without opening) or the day still ended off target, that kind backs off to every other day for a week. A mindful turn-back counts as improvement.
-- **Reports:** weekly (when Sunday is final) to Telegram plus a short version in the inbox; monthly to Telegram. They are plain numbers until Omnimo can write prose from the rollup (planned Omnimo `report` kind: see ARCHITECTURE.md §6.8).
-
-Message ids are deterministic (`nudge-instagram-20261024`, `steps-final-20261024`, `pattern-screen-time-20261023`, `report-weekly-2026-W43`), so reruns never duplicate. A log the phone is still writing is skipped with a warning and read again on the next run.
-
-### Testing Pulse
-
-Build a sandbox of fake phone logs, then run the Pulse jobs against it at any time of day. Your vault, Telegram, `paths.logs` and Kronos state are never touched. Inside the container use `docker exec kronos kronos …` and a folder under `/tmp` (a 16 MB scratch space, cleared on restart).
-
-**1. Fake logs** — 35 final days before `--today`, plus intraday step snapshots (every 30 min, 08:00–22:30) for each day with health data, and a `goals.md` tracking Instagram and YouTube:
-
-```sh
-kronos pulse-fixture --out /tmp/pulse --today 2026-11-30 \
-  --today-at 19:00 --today-steps 3000 \
-  --heavy 10 \
-  --streak com.google.android.youtube:3 \
-  --null-health 15,16 --health-error 20 \
-  --missing-app com.instagram.android:5
-```
-
-| Option | Pattern |
-|---|---|
-| `--days N` | number of final days (default 35); weekdays and weekends differ |
-| `--today-at HH:MM`, `--today-steps N` | a partial (non-final) log for `--today`, for `pulse_watch` |
-| `--heavy N` | one-off heavy day N days ago: lots of Instagram/YouTube, few steps, short sleep |
-| `--streak pkg:N` | the app well over its usual for the last N days (continues in today's partial log) |
-| `--null-health 15,16` | `health: null` on those days (missing, never 0) |
-| `--health-error 20` | `health_error` set; the stale health values must be ignored |
-| `--missing-app pkg:N` | the app absent from `apps:` for the last N days (counts as 0) |
-| `--tracked a,b`, `--seed N`, `--force` | tracked apps, another random variation (same seed = same logs), replace an earlier fixture |
-
-Day numbers count back from `--today` (1 = yesterday). `--force` only wipes a folder that has the fixture's `.pulse-fixture` marker, never your vault.
-
-**2. Run the jobs** with a fake clock:
-
-```sh
-# morning rollup: baselines, goals, weekly/monthly, pattern warnings, brief
-kronos run pulse_rollup --sandbox /tmp/pulse --now '2026-11-30 09:05' --dry-run
-
-# nudges through the day: soft steps after 16:00, final after 20:30, quiet from 22:30
-kronos run pulse_watch --sandbox /tmp/pulse --now '2026-11-30 16:30' --dry-run
-kronos run pulse_watch --sandbox /tmp/pulse --now '2026-11-30 20:45' --dry-run
-kronos run pulse_watch --sandbox /tmp/pulse --now '2026-11-30 23:00' --dry-run
-```
-
-| Flag | Effect |
-|---|---|
-| `--sandbox DIR` | read and write the sandbox (`DIR/daily/`, `DIR/inbox/`, Pulse's files in `DIR`) instead of the real paths (pulse_* jobs only; old name `--rahi-path`). Telegram messages go to `DIR/_outbox/`, logs to the screen only |
-| `--now 'YYYY-MM-DD HH:MM'` | pretend it is that local time — for quiet hours, step-nudge times and `briefing_at`. On real data it needs `--dry-run` |
-| `--dry-run` | print each message instead of sending it: `~ would send [p1] inbox steps-final-20261130 — title`, then the text. `[p0]`…`[p3]` is the priority (pattern, steps-final, app, steps-soft); `[report]` is outside the daily cap |
-
-In a sandbox, a dry run still writes `baseline.md`, `weekly/`, `monthly/`, `state/` (snapshots, `brief.yml`, `sent.yml`), so later runs see earlier ones — dedup, the daily cap and back-off behave as they would for real. Without `--dry-run` the inbox files are written too (`DIR/inbox/`), and Telegram notices land in `DIR/_outbox/`. Start over with `--force` or by deleting the folder.
-
-Check the results:
-
-```sh
-cat /tmp/pulse/baseline.md /tmp/pulse/state/brief.yml
-ls /tmp/pulse/weekly /tmp/pulse/monthly /tmp/pulse/inbox
-```
+Try: `docker exec kronos kronos run vault_check --dry-run`.
 
 ---
 
@@ -275,9 +204,9 @@ Kshan is the phone's widget app (it replaced the RahiOS launcher). It never goes
 | `kshan_weather` | `logs/kshan/weather/location.md` (Kshan's last location), open-meteo (no key) | `logs/kshan/weather/weather.md`: place, lat/lon, now (temp, feels like, words, day/night, humidity), today's min/max/rain chance, the next 6 hours |
 | `kshan_events` | `logs/kshan/events.md` — drafts from the `e` command | new events in `data/event.md` |
 
-- **Weather:** reads Kshan's `location.md` (`lat`, `lon`, `place`, `reason`; never written by Kronos) and runs at start, hourly and about 10–20 s after that file changes. No network call while `weather.md` is under 50 minutes old and the location hasn't changed — a location sent with `reason: tap` always fetches. Options: `location_file`, `weather_file` (relative = in the vault), `hours` (6), `every` (60), fallback `lat`/`lon`/`place` for when `location.md` is missing or unreadable (from `.env`: `KRONOS_LAT`, `KRONOS_LON`, `KRONOS_PLACE`; unset → the run is skipped until Kshan writes a location), `timezone` (`auto` = the place's zone), `fail_hours` (6). If open-meteo is down the old file stays; only after 6 hours of failures one alert is sent. Each run logs one line: place, lat/lon, temperature and why it ran (startup / hourly / location changed).
-- **Event drafts:** `e dentist fri 5pm` → *Dentist 17:00* on the coming Friday. Understood: `today`, `tomorrow`, weekdays (`fri`, `next fri`), `14 nov`, `nov 14 2027`, `15/12`, `2026-12-20`, `5pm`, `9:30am`, `17:00`, `noon`. No date → the day you typed it. Each draft is imported once (id `kshan-<when it was typed>`); drafts older than `max_age_days` (30) are ignored. Kronos never edits the drafts file.
-- **Paths** (all in `kronos.yml`): `daily_logs`, `phone_inbox`, `kshan_events`; Pulse's own files in `pulse`. (The old RahiOS fallbacks `*_old` are no longer set; they are still read if you add them.)
+- **Weather:** reads Kshan's `location.md` (`lat`, `lon`, `place`, `reason`; never written by Kronos) and runs at start, hourly from 05:20 to 23:20 and about 10–20 s after that file changes. No network call while `weather.md` is under 50 minutes old and the location hasn't changed — a location sent with `reason: tap` always fetches. Options: `location_file`, `weather_file` (relative = in the vault), `hours` (6), `every` (60), fallback `lat`/`lon`/`place` for when `location.md` is missing or unreadable (from `.env`: `KRONOS_LAT`, `KRONOS_LON`, `KRONOS_PLACE`; unset → the run is skipped until Kshan writes a location), `timezone` (`auto` = the place's zone), `fail_hours` (6). If open-meteo is down the old file stays; only after 6 hours of failures one alert is sent. Each run logs one line: place, lat/lon, temperature and why it ran (startup / hourly / location changed).
+- **Event drafts:** read about 10–20 s after Kshan writes them (once the file has been unchanged for 10 s), and hourly at :17 as a backup. `e dentist fri 5pm` → *Dentist 17:00* on the coming Friday. Understood: `today`, `tomorrow`, weekdays (`fri`, `next fri`), `14 nov`, `nov 14 2027`, `15/12`, `2026-12-20`, `5pm`, `9:30am`, `17:00`, `noon`. No date → the day you typed it. Each draft is imported once (id `kshan-<when it was typed>`); drafts older than `max_age_days` (30) are ignored. Kronos never edits the drafts file.
+- **Paths** (all in `kronos.yml`): `phone_inbox`, `kshan_events`. (The old RahiOS fallback `kshan_events_old` is no longer set; it is still read if you add it.)
 
 Try: `docker exec kronos kronos run kshan_weather --dry-run` · `docker exec kronos kronos run kshan_events --dry-run`.
 
@@ -314,22 +243,6 @@ natlas:
   poll_seconds: 5
   plugin: true          # keep data/kronos/plugin.yml equal to the shipped one
 ```
-
----
-
-## Places — Google Maps saved places
-
-Google has no API for saved places or lists, so the route is Google Takeout:
-
-1. At [takeout.google.com](https://takeout.google.com) select **Maps (your places)** (starred places) and **Saved** (your lists), export as `.zip`.
-2. Drop the zip — or just `Saved Places.json` or a list's `.csv` — into the vault's `data/kronos/inbox/maps/` (Syncthing from the phone, or scp).
-3. `maps_import` runs within a minute (and nightly at 04:25): new places are appended to `data/location.md`, the file moves to `inbox/maps/done/`, and a Telegram notice says how many were added.
-
-Rules: a place with the same name within 100 m of one you have is skipped (`dedupe_m`); a list item without coordinates in its link is skipped and named in the log (starred places always have them); no ids are written and existing lines are never changed — new places are appended in the file's own style (Kshan's `- name:` rows). The type is the list's name in lower case, or set it: `types: { "Want to go": places }`. A file that cannot be read goes to `inbox/maps/failed/` with one alert.
-
-`maps_export` writes `data/kronos/location.kml` whenever `location.md` changes: import it in Google My Maps (mymaps.google.com → Create map → Import), Organic Maps or OsmAnd.
-
-Try: `docker exec kronos kronos run maps_import --dry-run`.
 
 ---
 
@@ -516,6 +429,7 @@ Put its tests in `internal/jobs/water_reminder_test.go`, then `docker compose up
 | `c.Today`, `c.Now` | Today's date and the run's start time |
 | `c.WriteFile`, `c.AppendFile`, `c.Move`, `c.Remove`, `c.MkdirAll` | File changes — atomic, and printed instead of done under `--dry-run` |
 | `c.Notify(kind, title, text)` | Telegram via the outbox (`notice`, `alert`, `briefing`) |
+| `c.PhoneInbox(id, title, text)` | A card in the phone's Inbox widget (`paths.phone_inbox`) |
 | `c` itself | A `context.Context` carrying the timeout — pass it to HTTP calls |
 
 `internal/store` has the YAML helpers the built-in jobs use (`LoadRecords`, `RecordsYAML`, `Get/Set` …), and `internal/dates` the date rules.
@@ -543,8 +457,7 @@ Run inside the container (`docker exec kronos kronos …`):
 
 ```
 kronos run <job> [--dry-run]    run a job now; --dry-run prints the diff and changes nothing
-     [--now 'YYYY-MM-DD HH:MM'] [--sandbox DIR]     test Pulse (see Testing Pulse)
-kronos pulse-fixture --out DIR  fake phone logs for testing Pulse (--help for patterns)
+     [--now 'YYYY-MM-DD HH:MM'] pretend it is this time (needs --dry-run)
 kronos list                     jobs, schedule, next run, last run, status
 kronos next [n]                 the next n scheduled runs
 kronos health                   PASS/FAIL per job (failed or missed run); exit 1 on FAIL
@@ -591,7 +504,7 @@ Levels: `START INFO OK SKIP WARN FAIL DAEMN`. Every `FAIL` is also queued as a T
 
 ```
 kronos/
-├── cmd/kronos/                 CLI: serve, run, list, next, health, check, notify, natlas-plugin, pulse-fixture
+├── cmd/kronos/                 CLI: serve, run, list, next, health, check, notify, natlas-plugin
 ├── integrations/natlas/        the Natlas "Kronos" tab: plugin.yml + CONTRACT.md
 ├── internal/
 │   ├── config/                 kronos.yml
@@ -599,9 +512,6 @@ kronos/
 │   ├── job/                    Register(), Ctx, logger, dry-run diff  ← the plug-in API
 │   ├── jobs/                   module "vault jobs": <name>.go + <name>_test.go each
 │   ├── backup/                 module "backup": notes_backup (vault → tar.gz, verified, retention)
-│   ├── maps/                   module "places": maps_import (Google Takeout → location.md), maps_export (KML)
-│   ├── pulse/                  module "Pulse": rules + pulse_watch / pulse_rollup (job_*.go)
-│   │   └── fixture/            fake phone logs for testing (kronos pulse-fixture)
 │   ├── kshan/                  module "Kshan": kshan_weather, kshan_events (+ when.go: dates in draft text)
 │   ├── watch/                  module "monitors": engine (watch.go, client.go) + one file per watch_<name>
 │   ├── natlas/                 jobs.md / runs.md for the Natlas tab

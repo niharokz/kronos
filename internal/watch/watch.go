@@ -25,7 +25,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"gitlab.com/niharokz/kronos/internal/dates"
 	"gitlab.com/niharokz/kronos/internal/job"
 	"gitlab.com/niharokz/kronos/internal/outbox"
 	"gitlab.com/niharokz/kronos/internal/store"
@@ -143,7 +142,7 @@ func send[T any](c *job.Ctx, w Watcher[T], idSuffix, note, text string) error {
 				return err
 			}
 		case Phone, "rahi":
-			if err := phoneInbox(c, "watch-"+w.Name+"-"+idSuffix, title, text); err != nil {
+			if err := c.PhoneInbox("watch-"+w.Name+"-"+idSuffix, title, text); err != nil {
 				return err
 			}
 		default:
@@ -151,26 +150,6 @@ func send[T any](c *job.Ctx, w Watcher[T], idSuffix, note, text string) error {
 		}
 	}
 	return nil
-}
-
-// phoneInbox drops one message into the phone's inbox (frontmatter title/from/date, like Pulse).
-func phoneInbox(c *job.Ctx, id, title, text string) error {
-	dir := c.Path("phone_inbox") // kronos.yml: paths.phone_inbox
-	head, err := yaml.Marshal(struct {
-		ID    string `yaml:"id"`
-		Title string `yaml:"title"`
-		From  string `yaml:"from"`
-		Date  string `yaml:"date"`
-		Type  string `yaml:"type"`
-	}{id, title, "Kronos", dates.Format(c.Today), "watch"})
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	body := "---\n" + string(head) + "---\n" + strings.TrimSpace(text) + "\n"
-	return store.AtomicWrite(store.UniquePath(dir, id+".md"), []byte(body))
 }
 
 // ── State ───────────────────────────────────────────────────────────────

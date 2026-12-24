@@ -25,6 +25,8 @@ import (
 // it is skipped while its id is in event.md or event.md.bck, and drafts older than max_age_days are ignored.
 // Kronos never writes the drafts files.
 //
+// Runs when events.md changes (kronos.yml: watch) and hourly as a backup.
+//
 // Options: max_age_days (30).
 
 func init() { job.Register("kshan_events", kshanEvents) }
@@ -163,6 +165,12 @@ func loadDrafts(path string, today time.Time) ([]draft, error) {
 		}
 	}
 	return out, nil
+}
+
+// CheckDrafts reads a drafts file like kshan_events does and reports why it can't be used.
+func CheckDrafts(path string) error {
+	_, err := loadDrafts(path, time.Now())
+	return err
 }
 
 func kshanDraft(text, created string, today time.Time, path string) draft {

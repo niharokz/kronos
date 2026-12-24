@@ -16,6 +16,7 @@ import (
 
 	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/job"
+	"gitlab.com/niharokz/kronos/internal/store"
 )
 
 // testCtx: a vault and a backups folder in a temp dir, a fixed clock.
@@ -226,7 +227,7 @@ func TestBackupUnreadableFails(t *testing.T) {
 	}
 }
 
-// addFile writes a regular file whole; excluded() matches a path or a base name; Syncthing temps are known.
+// addFile writes a regular file whole; store.Excluded() matches a path or a base name; Syncthing temps are known.
 func TestHelpers(t *testing.T) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
@@ -249,9 +250,9 @@ func TestHelpers(t *testing.T) {
 	if n, _ := io.ReadFull(zeros{}, make([]byte, 4)); n != 4 {
 		t.Error("zeros")
 	}
-	if !excluded("a/.stversions", []string{".stversions"}) || !excluded("x/y.bak", []string{"*.bak"}) ||
-		!excluded("logs/kronos", []string{"/logs/kronos/"}) || excluded("a/b.md", []string{"c.md"}) {
-		t.Error("excluded() patterns")
+	if !store.Excluded("a/.stversions", []string{".stversions"}) || !store.Excluded("x/y.bak", []string{"*.bak"}) ||
+		!store.Excluded("logs/kronos", []string{"/logs/kronos/"}) || store.Excluded("a/b.md", []string{"c.md"}) {
+		t.Error("store.Excluded() patterns")
 	}
 	if !syncthingTemp(".syncthing.a.md.tmp") || !syncthingTemp("~syncthing~a.md.tmp") || syncthingTemp("a.tmp") {
 		t.Error("syncthingTemp()")

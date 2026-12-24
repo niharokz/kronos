@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/dates"
 	"gitlab.com/niharokz/kronos/internal/outbox"
@@ -98,8 +100,7 @@ type Ctx struct {
 	Job    config.Job // this job's entry in kronos.yml
 	Out    io.Writer  // where dry-run diffs and notices are printed
 
-	Reason  string // scheduler: "" = its schedule, "start", "changed: <file>", "catch-up for …"; manual run: "manual"
-	Sandbox bool   // kronos run --sandbox: test folder; jobs may keep test state even in a dry run
+	Reason string // scheduler: "" = its schedule, "start", "changed: <file>", "catch-up for …"; manual run: "manual"
 }
 
 // NewCtx builds the context for one run.
@@ -153,7 +154,7 @@ func (c *Ctx) String(key, def string) string             { return c.Job.String(k
 func (c *Ctx) Bool(key string, def bool) bool            { return c.Job.Bool(key, def) }
 func (c *Ctx) Strings(key string, def []string) []string { return c.Job.Strings(key, def) }
 
-// ── Telegram ────────────────────────────────────────────────────────────
+// ── Telegram and phone ────────────────────────────────────────────────────────────
 
 // Notify queues a Telegram message via Omnimo's outbox. kind is
 // outbox.Notice, outbox.Alert or outbox.Briefing.
@@ -164,6 +165,30 @@ func (c *Ctx) Notify(kind, title, text string) error {
 	}
 	_, err := outbox.Write(c.Path("outbox"), Source, kind, title, text) // kronos.yml: paths.outbox
 	return err
+}
+
+// PhoneInbox drops one message into the phone's inbox (frontmatter title/from/date), for Kshan's Inbox widget.
+func (c *Ctx) PhoneInbox(id, title, text string) error {
+	if c.DryRun {
+		fmt.Fprintf(c.Out, "~ would send a phone inbox card (%s):\n%s\n", title, indent(text))
+		return nil
+	}
+	dir := c.Path("phone_inbox") // kronos.yml: paths.phone_inbox
+	head, err := yaml.Marshal(struct {
+		ID    string `yaml:"id"`
+		Title string `yaml:"title"`
+		From  string `yaml:"from"`
+		Date  string `yaml:"date"`
+		Type  string `yaml:"type"`
+	}{id, title, "Kronos", dates.Format(c.Today), "watch"})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	body := "---\n" + string(head) + "---\n" + strings.TrimSpace(text) + "\n"
+	return store.AtomicWrite(store.UniquePath(dir, id+".md"), []byte(body))
 }
 
 func titleSuffix(t string) string {

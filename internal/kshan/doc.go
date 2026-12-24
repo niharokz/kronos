@@ -6,5 +6,5 @@
 //	when.go      reads a date and a time out of a draft's text ("dentist fri 5pm")
 //
 // Kronos never writes the phone's own files (daily logs, events.md, config.md, weather/location.md).
-// Pulse reads the daily logs (internal/pulse); messages for the phone go to paths.phone_inbox.
+// Messages for the phone go to paths.phone_inbox.
 package kshan

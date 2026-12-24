@@ -24,7 +24,7 @@ import (
 // kshan_weather writes the phone's weather file (Kshan Clock widget) from open-meteo (no key)
 // for the place in Kshan's location.md. Kshan never goes online for weather.
 //
-// Runs at start, hourly, and when location.md changes (kronos.yml: run_at_start + watch).
+// Runs at start, hourly from 05:20 to 23:20, and when location.md changes (kronos.yml: run_at_start + watch).
 // Skips the network call while location.md is unchanged and weather.md is younger than
 // `every` − 10 min (default 60 → 50 min); a location.md with `reason: tap` always fetches.
 //
@@ -151,6 +151,14 @@ func readLocation(path string, fallback Location) (Location, string) {
 		loc.Place = fallback.Place
 	}
 	return loc, ""
+}
+
+// CheckLocation reads location.md like kshan_weather does and reports why it can't be used.
+func CheckLocation(path string) error {
+	if _, problem := readLocation(path, Location{}); problem != "" {
+		return errors.New(problem)
+	}
+	return nil
 }
 
 // stripFrontmatter accepts both plain YAML and a markdown file with a --- frontmatter block.

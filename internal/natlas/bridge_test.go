@@ -60,7 +60,7 @@ func testBridge(t *testing.T, extra string) (*Bridge, *fakeRun, string, *bytes.B
 	}
 	out := &bytes.Buffer{}
 	run := &fakeRun{busy: map[string]bool{}}
-	b := New(cfg, run, "1.2.5", job.NewLogger("natlas", "", out))
+	b := New(cfg, run, "1.2.6", job.NewLogger("natlas", "", out))
 	b.now = func() time.Time { return time.Date(2026, 12, 24, 18, 41, 30, 0, time.Local) }
 	return b, run, vault, out
 }
@@ -381,7 +381,7 @@ func TestRestartRecovery(t *testing.T) {
 	b.process(b.now())
 	b.JobStarted(scheduler.Info{Job: "calendar_sync", Ticket: "cut@2026-12-24 18:41:00", Started: b.now()})
 
-	b2 := New(b.cfg, &fakeRun{busy: map[string]bool{}}, "1.2.5", b.log)
+	b2 := New(b.cfg, &fakeRun{busy: map[string]bool{}}, "1.2.6", b.log)
 	b2.now = b.now
 	b2.Ready()
 	if r := record(t, vault, "cut"); r["status"] != RunFailed || !strings.Contains(r["note"], "restarted") {
@@ -415,7 +415,8 @@ func TestHuman(t *testing.T) {
 	for in, want := range map[string]string{
 		"55 3 * * *": "daily 03:55", "40 9,15,21 * * *": "daily 09:40, 15:40, 21:40", "10 * * * *": "hourly at :10",
 		"17,47 * * * *": "hourly at :17 and :47", "*/30 8-22 * * *": "every 30 min, 08:00–22:59", "45 3 1 1 *": "1 Jan 03:45",
-		"@startup": "at start", "@manual": "on request", "0 4 * * 1": "0 4 * * 1",
+		"@startup": "at start", "@manual": "on request", "0 4 * * 1": "Mon 04:00", "0 4 * * 1-5": "0 4 * * 1-5",
+		"35 11 * * 1": "Mon 11:35", "15 3,13 * * *": "daily 03:15, 13:15", "20 5-23 * * *": "hourly at :20, 05:20–23:20",
 	} {
 		if got := humanSchedule(in); got != want {
 			t.Errorf("%q → %q, want %q", in, got, want)
