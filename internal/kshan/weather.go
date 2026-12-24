@@ -34,7 +34,7 @@ import (
 //   hours          6                                next whole hours listed
 //   every          60                               minutes between refreshes (with the hourly schedule)
 //   lat, lon, place  (none)                         used when location.md is missing or unreadable;
-//                                                   set them from .env: ${KRONOS_WEATHER_LAT} … (no fallback → skip)
+//                                                   set them from .env: ${KRONOS_LAT}, ${KRONOS_LON}, ${KRONOS_PLACE} (no fallback → skip)
 //   timezone       auto                             open-meteo's local time for `next` (auto = the place's zone)
 //   fail_hours     6                                failed fetches in a row for this long → one alert
 //   url            https://api.open-meteo.com/v1/forecast
@@ -65,7 +65,7 @@ func kshanWeather(c *job.Ctx) error {
 		if why == "" {
 			why = filepath.Base(locPath) + " not written by Kshan yet"
 		}
-		c.Log.Skip("%s and no fallback lat/lon (.env KRONOS_WEATHER_LAT/LON) – old file kept", why)
+		c.Log.Skip("%s and no fallback lat/lon (.env KRONOS_LAT/LON) – old file kept", why)
 		return nil
 	}
 	if problem != "" {
@@ -109,7 +109,7 @@ func runReason(c *job.Ctx) string {
 	}
 }
 
-// fallbackLocation is options lat/lon/place (from .env via ${KRONOS_WEATHER_*}); ok = a valid lat/lon is set.
+// fallbackLocation is options lat/lon/place (from .env via ${KRONOS_LAT} etc.); ok = a valid lat/lon is set.
 func fallbackLocation(c *job.Ctx) (Location, bool) {
 	place := strings.TrimSpace(c.String("place", "")) // kronos.yml: jobs.kshan_weather.options.lat/lon/place
 	if place == "" {

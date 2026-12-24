@@ -106,6 +106,29 @@ type daemonState struct {
 type request struct {
 	t      *task
 	reason string
+	dry    bool   // dry run (Natlas "Dry run")
+	ticket string // Natlas request id, "" for the scheduler's own runs
+}
+
+// Info describes one run for Hooks: filled at start, completed when it finishes.
+type Info struct {
+	Job      string
+	Reason   string
+	DryRun   bool
+	Ticket   string // Natlas request id ("" = not from Natlas)
+	Started  time.Time
+	Duration time.Duration
+	Err      error
+	Status   string   // ok | fail | skip
+	Summary  string   // the run's last OK/SKIP/WARN/FAIL message
+	Tail     []string // last log lines of this run
+}
+
+// Hooks are told about every run (the Natlas bridge keeps jobs.md and runs.md current with them).
+type Hooks interface {
+	Ready()             // the schedule is computed (after start-up queueing)
+	JobStarted(r Info)  // a run begins
+	JobFinished(r Info) // a run ended; NextRun already shows its next slot
 }
 
 // Scheduler runs the configured jobs.
@@ -114,10 +137,82 @@ type Scheduler struct {
 	log   *job.Logger
 	out   io.Writer
 	tasks []*task
+	hooks Hooks
 
 	mu      sync.Mutex
 	queue   chan request
 	running bool // the worker is executing a job
+}
+
+// TailLines is how many log lines of a run are kept for Hooks.
+const TailLines = 40
+
+// SetHooks registers the run observer (call before Run).
+func (s *Scheduler) SetHooks(h Hooks) { s.hooks = h }
+
+// Errors from Submit, worded for a person reading Natlas.
+var (
+	ErrUnknown = fmt.Errorf("no such job is scheduled")
+	ErrBusy    = fmt.Errorf("the job is already running or queued")
+	ErrNotAJob = fmt.Errorf("this job runs at start or always; it cannot be started on request")
+)
+
+// Submit queues one run of a scheduled job now (Natlas). It never runs two copies of a job.
+func (s *Scheduler) Submit(name string, dry bool, ticket string) error {
+	t := s.task(name)
+	if t == nil {
+		return ErrUnknown
+	}
+	if t.kind == Daemon || t.kind == Startup {
+		return ErrNotAJob
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t.busy {
+		return ErrBusy
+	}
+	t.busy = true
+	t.next = time.Time{}
+	reason := "natlas"
+	if dry {
+		reason = "natlas dry run"
+	}
+	s.queue <- request{t: t, reason: reason, dry: dry, ticket: ticket}
+	return nil
+}
+
+// Busy reports whether the named job is running or waiting in the queue.
+func (s *Scheduler) Busy(name string) bool {
+	t := s.task(name)
+	if t == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return t.busy
+}
+
+// NextRun is the job's next scheduled slot (zero when none or while it is queued).
+func (s *Scheduler) NextRun(name string) time.Time {
+	t := s.task(name)
+	if t == nil {
+		return time.Time{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return t.next
+}
+
+// Scheduled reports whether the job is loaded (enabled, valid, implemented).
+func (s *Scheduler) Scheduled(name string) bool { return s.task(name) != nil }
+
+func (s *Scheduler) task(name string) *task {
+	for _, t := range s.tasks {
+		if t.job.Name == name {
+			return t
+		}
+	}
+	return nil
 }
 
 // New validates every job. A job with a bad schedule or no implementation
@@ -168,10 +263,15 @@ func (s *Scheduler) Run(ctx context.Context) {
 		}
 	}
 	s.catchUp(now)
+	s.mu.Lock()
 	for _, t := range s.tasks {
 		if t.kind == Cron && !t.busy {
 			t.next = t.sched.Next(now)
 		}
+	}
+	s.mu.Unlock()
+	if s.hooks != nil {
+		s.hooks.Ready()
 	}
 
 	workerDone := make(chan struct{})
@@ -261,7 +361,7 @@ func (s *Scheduler) enqueue(t *task, reason string) {
 	}
 	t.busy = true
 	t.next = time.Time{}
-	s.queue <- request{t, reason}
+	s.queue <- request{t: t, reason: reason}
 }
 
 // worker runs queued jobs one at a time.
@@ -275,7 +375,7 @@ func (s *Scheduler) worker(ctx context.Context, done chan<- struct{}) {
 			s.mu.Lock()
 			s.running = true
 			s.mu.Unlock()
-			s.execute(req.t, req.reason)
+			info := s.execute(req)
 			s.mu.Lock()
 			s.running = false
 			req.t.busy = false
@@ -286,28 +386,52 @@ func (s *Scheduler) worker(ctx context.Context, done chan<- struct{}) {
 				w.sig, w.pending = signature(w.path), false // ignore the job's own writes
 			}
 			s.mu.Unlock()
+			if s.hooks != nil {
+				s.hooks.JobFinished(info)
+			}
 		}
 	}
 }
 
-func (s *Scheduler) execute(t *task, reason string) {
-	logger := job.NewLogger(t.job.Name, s.cfg.Paths["logs"], s.out)
+// execute runs one queued request and reports how it went. Dry runs write no log file,
+// no state and send no alert, like `kronos run --dry-run`.
+func (s *Scheduler) execute(req request) Info {
+	t, reason := req.t, req.reason
+	tail := NewTail(TailLines)
+	out := io.MultiWriter(s.out, tail) // this run's lines also go to its tail
+	logDir := s.cfg.Paths["logs"]      // kronos.yml: paths.logs
+	if req.dry {
+		logDir = ""
+	}
+	logger := job.NewLogger(t.job.Name, logDir, out)
 	desc := t.job.Description
 	if reason != "" {
 		desc = fmt.Sprintf("%s (%s)", desc, reason)
 	}
+	info := Info{Job: t.job.Name, Reason: reason, DryRun: req.dry, Ticket: req.ticket, Started: time.Now()}
+	if s.hooks != nil {
+		s.hooks.JobStarted(info)
+	}
 	logger.Start("%s", desc)
 
-	started := time.Now()
-	err := ExecuteWith(s.cfg, t.job, Options{Reason: reason}, s.out)
-	if recErr := state.Record(s.cfg.Paths["state"], t.job.Name, started, time.Since(started), err); recErr != nil {
-		s.log.Warn("State not saved: %v", recErr)
+	err := ExecuteWith(s.cfg, t.job, Options{Reason: reason, DryRun: req.dry}, out)
+	info.Duration, info.Err = time.Since(info.Started), err
+	if !req.dry {
+		if recErr := state.Record(s.cfg.Paths["state"], t.job.Name, info.Started, info.Duration, err); recErr != nil {
+			s.log.Warn("State not saved: %v", recErr)
+		}
 	}
+	info.Status, info.Summary = tail.Outcome(err)
 	if err != nil {
-		s.fail(t.job.Name, err.Error())
-		return
+		logger.Fail("%v", err)
+		if !req.dry {
+			Alert(s.cfg, s.log, t.job.Name, err.Error())
+		}
+	} else {
+		logger.OK("Completed")
 	}
-	logger.OK("Completed")
+	info.Tail = tail.Lines()
+	return info
 }
 
 func (s *Scheduler) fail(name, msg string) {

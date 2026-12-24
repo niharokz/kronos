@@ -104,10 +104,10 @@ func TestGoldJobDryRun(t *testing.T) {
 	}
 }
 
-// No city (KRONOS_GOLD_CITY unset): a clear failure, no request.
+// No city (KRONOS_CITY unset): a clear failure, no request.
 func TestGoldNeedsCity(t *testing.T) {
 	c, _, _ := testCtx(t, "url: 'http://127.0.0.1:1/x'", true)
-	if err := Run(c, goldWatcher); err == nil || !strings.Contains(err.Error(), "KRONOS_GOLD_CITY") {
+	if err := Run(c, goldWatcher); err == nil || !strings.Contains(err.Error(), "KRONOS_CITY") {
 		t.Errorf("want a city error, got %v", err)
 	}
 }

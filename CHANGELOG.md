@@ -1,0 +1,15 @@
+# Changelog
+
+Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
+Older versions are summarised in ARCHITECTURE.md §13.
+
+## 1.2.5 - 2026-12-24
+
+- **Natlas "Kronos" tab.** New `internal/natlas` and `integrations/natlas/` (plugin.yml for Natlas 1.0.4's `view: jobs`, CONTRACT.md). Kronos writes `data/kronos/plugin.yml` (so Natlas only needs `kronos` in natlas.yml), `data/kronos/jobs.md` (every job: schedule in words, next/last run, status, duration, last error, last 40 log lines with secrets redacted, whether Natlas may run it) and answers run requests in `data/kronos/runs.md` (queued → running → done/failed, or refused/expired with the reason). Refusals: unknown, switched-off or start-up jobs, `natlas: off`, a real run of a `natlas: dry` job, a job already running or queued, more than 5 waiting, anything but `dry_run` chosen; requests are keyed by id + requested (Natlas reuses ids), Natlas's ISO times are read; requests older than 15 min expire; inside the nightly batch (02:00–04:05) they wait. Files only, no API or port; a runs.md that does not parse is never wiped; a Natlas write that overwrites a result is undone; Syncthing conflict copies are merged; old runs move to `logs/kronos/runs_YYYYMM.md`.
+- **Places.** New `maps_import`: Google Takeout files (zip, `Saved Places.json`, list CSVs) dropped into `data/kronos/inbox/maps/` become new places in `data/location.md` — no duplicates (name within 100 m), no ids, existing lines untouched, appended in Kshan's layout. New `maps_export`: `location.md` → `data/kronos/location.kml` for Google My Maps, Organic Maps or OsmAnd.
+- **Agenda:** `daily_update` also reads `calendar-local.md`, so your own calendar entries reach the agenda and the morning briefing.
+- **Retired:** `health_website` and its `KRONOS_HEALTH_SITE` mount (HealthWealth replaces the health site). RahiOS fallback paths (`*_old`) are no longer in the defaults.
+- **Config:** every job has a `title`, `group`, `description` and `natlas:` mode (run | dry | off) in kronos.yml; paths are relative to the vault (only `vault`, `backups`, `google_token` absolute); new `natlas:` block; `watch:` takes vault-relative files or folders. `watch_rewards` runs 3× a day (09:40, 15:40, 21:40). `pulse_rollup.briefing_at` follows `nimo_briefing`'s time. No two jobs share a minute.
+- **Docker:** `compose.yml` (replaces docker-compose.yml), image `kronos:local`, version from the new `VERSION` file, shorter `.env` names: `KRONOS_LAT`, `KRONOS_LON`, `KRONOS_PLACE`, `KRONOS_CITY` (were `KRONOS_WEATHER_LAT/LON/PLACE`, `KRONOS_GOLD_CITY`).
+- **Checks:** `kronos check` (config, jobs, writable folders, token, personal values, Natlas plugin, jobs.md/runs.md); `kronos natlas-plugin` prints the plugin; `tools/check-public.sh` (CI) blocks tracked secrets, host paths, tokens and the words in your gitignored `.public-deny`; CI checks VERSION ↔ CHANGELOG.
+- Scheduler: run requests (`Submit`), run hooks with a per-run log tail and ok/skip/fail outcome.

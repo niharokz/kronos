@@ -15,7 +15,8 @@ import (
 
 // daily_update writes the agenda (paths.daily) with three sections —
 // Overdue, Due Today, Upcoming (next upcoming_days, default 7) — from
-// events, subscriptions and calendar.md (from calendar_sync). If a source
+// events, subscriptions, calendar.md (from calendar_sync) and calendar-local.md
+// (your own entries, Natlas "My calendar"; a missing file is fine). If a source
 // file can't be read the agenda is still written, then the job fails so you
 // get an alert.
 
@@ -113,26 +114,32 @@ func buildAgenda(c *job.Ctx, problems *[]string) (overdue, dueToday, upcoming []
 		}
 	}
 
-	for _, e := range readList(c, c.Path("calendar"), "events", problems) { // kronos.yml: paths.calendar
-		first, ok := store.DateOf(e, "date")
-		if !ok {
+	for _, key := range []string{"calendar", "calendar_local"} { // kronos.yml: paths.calendar, paths.calendar_local
+		path := c.OptionalPath(key)
+		if path == "" {
 			continue
 		}
-		last, ok := store.DateOf(e, "end") // multi-day: shown every day it lasts
-		if !ok || last.Before(first) {
-			last = first
-		}
-		item := calendarPrefix(pyGet(e, "category", "")) + calendarTitle(e)
-		if t := pyGet(e, "time", ""); t != "" {
-			item += " " + t
-		}
-		switch {
-		case last.Before(today):
-			// past entries (calendar_sync keeps a few days back) are not agenda items
-		case !first.After(today):
-			dueToday = append(dueToday, item)
-		case !first.After(horizon):
-			upcoming = append(upcoming, fmt.Sprintf("%s (%s)", item, dates.Format(first)))
+		for _, e := range readList(c, path, "events", problems) {
+			first, ok := store.DateOf(e, "date")
+			if !ok {
+				continue
+			}
+			last, ok := store.DateOf(e, "end") // multi-day: shown every day it lasts
+			if !ok || last.Before(first) {
+				last = first
+			}
+			item := calendarPrefix(pyGet(e, "category", "")) + calendarTitle(e)
+			if t := pyGet(e, "time", ""); t != "" {
+				item += " " + t
+			}
+			switch {
+			case last.Before(today):
+				// past entries (calendar_sync keeps a few days back) are not agenda items
+			case !first.After(today):
+				dueToday = append(dueToday, item)
+			case !first.After(horizon):
+				upcoming = append(upcoming, fmt.Sprintf("%s (%s)", item, dates.Format(first)))
+			}
 		}
 	}
 	return overdue, dueToday, upcoming

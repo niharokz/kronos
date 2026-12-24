@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ func pulseRollup(c *job.Ctx) error {
 	quiet := g.Quiet(hhmm)
 	send, deferred := Plan(warnings, sent, today, g.MaxMessages, quiet)
 	nextBrief := dates.Format(today)
-	if hhmm >= c.String("briefing_at", "05:40") { // kronos.yml: jobs.pulse_rollup.options.briefing_at
+	if hhmm >= c.String("briefing_at", briefingAt(c)) { // kronos.yml: jobs.pulse_rollup.options.briefing_at (default: nimo_briefing's time)
 		nextBrief = dates.Format(today.AddDate(0, 0, 1))
 	}
 	for _, m := range send {
@@ -311,4 +312,21 @@ func containsStr(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// briefingAt is nimo_briefing's daily time ("M H * * *" → "HH:MM"), else 05:40.
+func briefingAt(c *job.Ctx) string {
+	j, ok := c.Cfg.Job("nimo_briefing")
+	if !ok {
+		return "05:40"
+	}
+	f := strings.Fields(j.Schedule)
+	if len(f) == 5 && f[2] == "*" && f[3] == "*" && f[4] == "*" {
+		m, err1 := strconv.Atoi(f[0])
+		h, err2 := strconv.Atoi(f[1])
+		if err1 == nil && err2 == nil && h >= 0 && h < 24 && m >= 0 && m < 60 {
+			return fmt.Sprintf("%02d:%02d", h, m)
+		}
+	}
+	return "05:40"
 }

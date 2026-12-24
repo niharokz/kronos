@@ -10,6 +10,7 @@ config/*
 !config/.gitkeep
 scripts/*
 !scripts/*.example
+.public-deny
 # OAuth files, wherever they end up
 **/token.json
 **/credentials.json
@@ -19,6 +20,7 @@ scripts/*
 /patch/
 /patches/
 *.bak
+*.bak-*
 *.zip
 
 # ── Build and test output ───────────────────────────────────────────────

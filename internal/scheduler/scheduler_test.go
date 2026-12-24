@@ -217,3 +217,91 @@ func TestRunAtStart(t *testing.T) {
 		t.Errorf("did not run at start:\n%s", out.String())
 	}
 }
+
+// recorder collects hook calls.
+type recorder struct {
+	ready    chan struct{}
+	started  chan Info
+	finished chan Info
+}
+
+func (r *recorder) Ready()             { close(r.ready) }
+func (r *recorder) JobStarted(i Info)  { r.started <- i }
+func (r *recorder) JobFinished(i Info) { r.finished <- i }
+
+// Submit runs a job on request: hooks see start and end with the run's log tail; a dry run
+// records no state and sends no alert; a busy or start-up job is refused.
+func TestSubmitAndHooks(t *testing.T) {
+	cfg, dir := testConfig(t, "  test_ok: {schedule: '@manual'}\n  test_fail: {schedule: '0 4 * * *'}\n  test_slow: {schedule: '@manual'}\n  hello: {schedule: '@startup', command: [true]}\n")
+	s := New(cfg, &bytes.Buffer{})
+	rec := &recorder{ready: make(chan struct{}), started: make(chan Info, 8), finished: make(chan Info, 8)}
+	s.SetHooks(rec)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+	<-rec.ready
+	<-rec.started // the @startup job
+	<-rec.finished
+
+	if err := s.Submit("test_ok", false, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if st := <-rec.started; st.Ticket != "t1" || st.Reason != "natlas" {
+		t.Errorf("started: %+v", st)
+	}
+	fin := <-rec.finished
+	if fin.Status != "ok" || fin.Summary != "fine" || fin.Err != nil || len(fin.Tail) < 2 || !strings.Contains(fin.Tail[len(fin.Tail)-1], "Completed") {
+		t.Errorf("finished: %+v", fin)
+	}
+
+	if err := s.Submit("test_fail", true, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	<-rec.started
+	if fin := <-rec.finished; fin.Status != "fail" || !fin.DryRun {
+		t.Errorf("dry fail: %+v", fin)
+	}
+	st, _ := state.Load(filepath.Join(dir, "state.json"))
+	if _, ok := st.Jobs["test_fail"]; ok {
+		t.Error("dry run recorded state")
+	}
+	if msgs := outboxMessages(t, dir); len(msgs) != 0 {
+		t.Errorf("dry run alerted: %v", msgs)
+	}
+
+	if err := s.Submit("test_slow", false, "t3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Submit("test_slow", false, "t4"); !errors.Is(err, ErrBusy) {
+		t.Errorf("second submit: %v", err)
+	}
+	if err := s.Submit("hello", false, "t5"); !errors.Is(err, ErrNotAJob) {
+		t.Errorf("startup job: %v", err)
+	}
+	if err := s.Submit("nope", false, "t6"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("unknown: %v", err)
+	}
+	if s.NextRun("test_fail").IsZero() || !s.Scheduled("test_ok") || s.Scheduled("nope") {
+		t.Error("NextRun/Scheduled")
+	}
+}
+
+// Tail keeps the last lines and works out skip/ok/fail.
+func TestTail(t *testing.T) {
+	tl := NewTail(2)
+	tl.Write([]byte("[t] [START] [j] go\n[t] [SKIP ] [j] nothing to do\n[t] [ OK  ] [j] Completed\npartial"))
+	if l := tl.Lines(); len(l) != 2 || l[1] != "partial" {
+		t.Errorf("lines %q", l)
+	}
+	if st, sum := tl.Outcome(nil); st != "ok" || sum != "Completed" {
+		t.Errorf("Completed counts as the job's own OK here: %s %q", st, sum)
+	}
+	tl2 := NewTail(10)
+	tl2.Write([]byte("[t] [SKIP ] [j] fresh\n"))
+	if st, sum := tl2.Outcome(nil); st != "skip" || sum != "fresh" {
+		t.Errorf("skip: %s %q", st, sum)
+	}
+	if st, sum := tl2.Outcome(errors.New("bad\nmore")); st != "fail" || sum != "bad" {
+		t.Errorf("fail: %s %q", st, sum)
+	}
+}

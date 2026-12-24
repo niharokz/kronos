@@ -15,7 +15,10 @@ scripts/
 **/client_secret*.json
 *.md
 LICENSE
+compose.yml
 docker-compose.yml
+tools/
+.public-deny
 Dockerfile
 .idea/
 .vscode/

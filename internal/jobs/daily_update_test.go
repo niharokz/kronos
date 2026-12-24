@@ -43,3 +43,26 @@ func TestAgendaCalendarEntries(t *testing.T) {
 		t.Errorf("daily.md =\n%s\nwant\n%s", raw, want)
 	}
 }
+
+// Your own entries in calendar-local.md reach the agenda like the Google ones; a broken file alerts.
+func TestAgendaCalendarLocal(t *testing.T) {
+	c, dir, _ := testCtx(t, "2026-12-24", false)
+	put(t, filepath.Join(dir, "calendar-local.md"), `type: calendar-local
+version: 1
+events:
+  - {id: book-club, title: Book club, date: '2026-12-24', time: '19:30', category: event}
+  - {id: passport, title: Renew passport, date: '2026-12-28', category: reminder}
+`)
+	if err := dailyUpdate(c); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "daily.md"))
+	want := "# Overdue\n\n# Due Today\nCALENDAR- Book club 19:30\n\n# Upcoming\nREMINDER- Renew passport (2026-12-28)\n"
+	if string(raw) != want {
+		t.Errorf("daily.md =\n%s\nwant\n%s", raw, want)
+	}
+	put(t, filepath.Join(dir, "calendar-local.md"), "events: [ {broken\n")
+	if err := dailyUpdate(c); err == nil || !strings.Contains(err.Error(), "calendar-local.md") {
+		t.Errorf("broken file: %v", err)
+	}
+}

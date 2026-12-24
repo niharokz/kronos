@@ -1,58 +1,59 @@
 # kronos.yml — what Kronos runs and when. Copy to kronos.yml (gitignored).
-# Changes take effect on restart: docker compose restart kronos
+# Changes take effect on restart: docker compose restart kronos   (check first: docker exec kronos kronos check)
 #
 # ── Adding a job ────────────────────────────────────────────────────────
-# Go job:     add internal/<module>/<name>.go (register "<name>"), add an entry
-#             below with the same name, then rebuild (docker compose up -d --build).
-# Script job: put a script in ./scripts, add an entry with command:, restart.
-#             No rebuild needed.
+# Go job:     add internal/<module>/<name>.go (register "<name>"), add an entry below with the
+#             same name, then rebuild (docker compose up -d --build).
+# Script job: put a script in ./scripts, add an entry with command:, restart. No rebuild.
 #
 # ── Per-job fields ──────────────────────────────────────────────────────
-#   schedule:    "m h dom mon dow" (5-field cron, container local time)
-#                | @startup (each start) | @daemon (kept running) | @manual (kronos run only)
-#   description: shown in logs and `kronos list`
-#   enabled:     false to switch a job off without deleting it
-#   timeout:     seconds before the run is abandoned/killed (default settings.timeout_seconds)
-#   catch_up:    false to NOT run a missed slot after downtime (default true)
+#   schedule:     "m h dom mon dow" (5-field cron, container local time)
+#                 | @startup (each start) | @daemon (kept running) | @manual (on request only)
+#   title:        short name in Natlas (default: the job name)
+#   group:        Natlas section: start, nightly, morning, monitors, phone, places
+#   description:  one line, shown in logs, `kronos list` and Natlas
+#   natlas:       run (Run + Dry run from Natlas) | dry (Dry run only; a real run is refused) | off; default natlas.default
+#   enabled:      false to switch a job off without deleting it
+#   timeout:      seconds before the run is abandoned/killed (default settings.timeout_seconds)
+#   catch_up:     false to NOT run a missed slot after downtime (default true)
 #   skip_if_busy: true to skip a slot (not wait) while another job is running
 #   run_at_start: true to also run once each time Kronos starts (cron jobs)
-#   watch:       [files] — also run ~10–20 s after any of them changes
-#   command:     [program, args...] — run this instead of a built-in Go job
-#   options:     job-specific settings (see each job's file)
+#   watch:        [files or folders] — also run ~10–20 s after one changes (relative = in the vault)
+#   command:      [program, args...] — run this instead of a built-in Go job
+#   options:      job-specific settings; every default is shown below (see each job's file)
 #
 # ── Personal values come from .env, not from this file ─────────────────
 # Any value may be ${KRONOS_NAME} or ${KRONOS_NAME:-default}: Kronos replaces it with that
-# environment variable, which docker-compose.yml passes in from .env (only KRONOS_* names).
-# Unset and no default → empty, and the job uses its own default. So this file holds no
-# host paths, places or secrets and can stay identical to kronos.yml.example.
+# environment variable, which compose.yml passes in from .env (only KRONOS_* names). Unset and
+# no default → empty, and the job uses its own default. So this file holds no host paths,
+# places or secrets and stays identical to kronos.yml.example.
 
+# Paths: relative ones live in the vault; only vault, backups and google_token are absolute.
+# Every path is also given to script jobs as KRONOS_<NAME> (e.g. KRONOS_EVENTS).
 paths:
-  logs: /data/notes/logs/kronos                  # kronos_YYYYMM.log
-  state: /data/notes/logs/kronos/state.json      # last run per job (catch-up, health)
-  outbox: /data/notes/data/outbox                # Omnimo sends from here (its outbox.dir)
-  events: /data/notes/data/event.md              # shared with Omnimo and Natlas
-  event_backup: /data/notes/data/event.md.bck
-  subscriptions: /data/notes/data/subscription.md
-  calendar: /data/notes/data/calendar.md         # Google Calendar copy (calendar_sync)
-  health: /data/notes/data/health.md
-  inbox: /data/notes/inbox
-  archive: /data/notes/archive
-  daily: /data/notes/inbox/daily.md
-  finance_inbox: /data/notes/data/finance/inbox  # Arthik's inbox: Kronos writes kronos.md there
-  vault: /data/notes                             # notes vault root (relative file options resolve here)
-  # Phone (Kshan; RahiOS before it). *_old = RahiOS folders, read only as a fallback; set "" to drop.
-  daily_logs: /data/notes/logs/kshan/daily       # Kshan's daily logs (Pulse reads; Kronos never writes)
-  daily_logs_old: /data/notes/logs/rahi/daily
-  phone_inbox: /data/notes/logs/kshan/inbox      # messages for the phone (Pulse nudges, monitors)
-  phone_inbox_old: /data/notes/logs/rahi/inbox   # only its read/ (feedback on older nudges)
-  kshan_events: /data/notes/logs/kshan/events.md # Kshan's `e` drafts → event.md (kshan_events)
-  kshan_events_old: /data/notes/logs/rahi/events.md
-  pulse: /data/notes/logs/pulse                  # Pulse's own files: goals.md, baseline.md, state/, weekly/, monthly/
-  watch: /data/notes/logs/watch                  # monitors (watch_*): last values, failure counts
-  health_site: /data/health-site                # .env KRONOS_HEALTH_SITE is mounted here (health_website)
-  backups: /data/backups                         # .env KRONOS_BACKUP is mounted here (notes_backup)
-  google_token: /app/config/token.json
-  # Every path is also given to command jobs as KRONOS_<NAME> (e.g. KRONOS_EVENTS).
+  vault: /data/notes                    # notes vault (compose: .env NOTE_PATH)
+  backups: /data/backups                # notes_backup archives (compose: .env KRONOS_BACKUP)
+  google_token: /app/config/token.json  # calendar_sync OAuth token (./config, gitignored)
+  logs: logs/kronos                     # kronos_YYYYMM.log, state.json, natlas_runs.json, runs_YYYYMM.md
+  state: logs/kronos/state.json         # last run per job (catch-up, health)
+  outbox: data/outbox                   # Omnimo sends from here (its outbox.dir)
+  events: data/event.md                 # shared with Omnimo and Natlas
+  event_backup: data/event.md.bck
+  subscriptions: data/subscription.md
+  calendar: data/calendar.md            # Google Calendar copy (calendar_sync writes)
+  calendar_local: data/calendar-local.md  # your own entries (Natlas "My calendar")
+  locations: data/location.md           # saved places (Kshan, Natlas, maps_import)
+  inbox: inbox
+  archive: archive
+  daily: inbox/daily.md                 # the agenda (daily_update → nimo_briefing)
+  finance_inbox: data/finance/inbox     # Arthik's inbox: Kronos writes kronos.md there
+  natlas: data/kronos                   # Natlas tab: jobs.md, runs.md; location.kml
+  maps_inbox: data/kronos/inbox/maps    # drop Google Takeout files here (maps_import)
+  daily_logs: logs/kshan/daily          # Kshan's daily logs (Pulse reads; Kronos never writes)
+  phone_inbox: logs/kshan/inbox         # messages for the phone (Pulse nudges, monitors)
+  kshan_events: logs/kshan/events.md    # Kshan's `e` drafts → event.md (kshan_events)
+  pulse: logs/pulse                     # Pulse's own files: goals.md, baseline.md, state/, weekly/, monthly/
+  watch: logs/watch                     # monitors (watch_*): last values, failure counts
 
 settings:
   tick_seconds: 10            # how often the scheduler checks for due jobs
@@ -60,183 +61,226 @@ settings:
   catch_up_hours: 48          # a slot missed within this window runs once on start
   alerts: true                # failures → Telegram via Omnimo
 
+# Natlas "Kronos" tab (Natlas 1.0.4+; integrations/natlas, CONTRACT.md). Kronos writes jobs.md, runs.md
+# and plugin.yml to paths.natlas; list `kronos` under plugins: in natlas.yml. Remove the block or set
+# enabled: false to stop.
+natlas:
+  enabled: true
+  default: run                # natlas: for jobs that don't set it (run | dry | off)
+  hold: '02:00-04:05'         # requests arriving while the nightly batch runs wait until it ends
+  expire_minutes: 15          # a request that reaches Kronos later than this after it was made expires
+  max_queued: 5               # more waiting requests than this are refused
+  keep_runs: 50               # runs kept in runs.md; older finished ones move to logs/kronos/runs_YYYYMM.md
+  poll_seconds: 5             # how often runs.md is checked
+  plugin: true                # keep <paths.natlas>/plugin.yml equal to the shipped one (Natlas loads it from there)
+
 jobs:
 # ── Schedule plan (container time, .env TZ) ────────────────────────────
-# Jobs are listed in the order they run: start, then the day's jobs by time, then the
-# hourly lanes. Kronos runs one job at a time; when two are due in the same minute the one
-# listed first goes first, so a daily job always beats an hourly one. Every slot is free:
+# Jobs are listed in the order they run: start, the day's jobs by time, then the hourly lanes.
+# Kronos runs one job at a time; when two are due in the same minute the one listed first
+# goes first. No two jobs share a minute.
 #   start   restarted (+ kshan_weather, run_at_start)
 #   02:05 untitled_import   02:15 inbox_archive          02:25 event_archive
 #   02:35 subscription_update → 02:45 arthik_subscriptions → 02:55 event_update
-#   03:15 calendar_sync     03:25 health_website         03:35 daily_update
-#   03:45 archive_rollover (1 Jan)   03:55 notes_backup (after the vault jobs)
+#   03:15 calendar_sync     03:35 daily_update           03:45 archive_rollover (1 Jan)
+#   03:55 notes_backup      04:25 maps_import (+ on drop)  04:35 maps_export (+ on change)
 #   05:40 nimo_briefing (after pulse_rollup 05:10)
-#   11:15 watch_gold        11:35 watch_domains
-#   hourly lanes: :00/:30 pulse_watch (08–22), :10 pulse_rollup, :17/:47 kshan_events,
-#                 :20 kshan_weather, :40 watch_rewards (skips 05:40 while the briefing runs)
+#   11:15 watch_gold        11:35 watch_domains          09:40 / 15:40 / 21:40 watch_rewards
+#   hourly lanes: :00/:30 pulse_watch (08–22), :10 pulse_rollup, :17/:47 kshan_events, :20 kshan_weather
 
   # ── At start ──
 
-  # Telegram notice with host uptime + RAM when Kronos starts (jobs: internal/jobs)
   restarted:
     schedule: "@startup"
-    description: "Kronos started notice."
-    # options: { label: Nimory }
+    title: Kronos started
+    group: start
+    description: "Telegram notice that Kronos started, with host uptime (tells a reboot from a restart) and RAM."
+    natlas: off
+    options: { label: Nimory }
 
-  # ── Nightly: vault maintenance (internal/jobs), 10 min apart in dependency order ──
+  # ── Nightly: vault maintenance, 10 min apart in dependency order ──
 
-  # 02:05 Merge untitled inbox files into note.md (before inbox_archive)
   untitled_import:
     schedule: "5 2 * * *"
-    description: "Merge untitled inbox notes into note.md."
-    # options: { note_file: note.md }
+    title: Merge untitled notes
+    group: nightly
+    description: "Appends every *untitled* inbox file to note.md under a dated heading, then deletes the originals."
+    natlas: dry
+    options: { note_file: note.md }
 
-  # 02:15 Archive inbox files older than 30 days
   inbox_archive:
     schedule: "15 2 * * *"
-    description: "Move inbox files older than 30 days to archive."
-    # options: { archive_after_days: 30, exclude: [note.md, guide.md] }
+    title: Archive old inbox files
+    group: nightly
+    description: "Moves inbox files untouched for 30 days to archive/, never overwriting (todo.md → todo_1.md)."
+    natlas: dry
+    options: { archive_after_days: 30, exclude: [note.md, guide.md] }
 
-  # 02:25 Move closed one-time events older than 30 days to backup (before the event writers)
   event_archive:
     schedule: "25 2 * * *"
-    description: "Move closed one-time events older than 30 days to event.md.bck."
-    # options: { archive_after_days: 30 }
+    title: Archive closed events
+    group: nightly
+    description: "Moves closed one-time events older than 30 days from event.md to event.md.bck."
+    natlas: dry
+    options: { archive_after_days: 30 }
 
-  # 02:35 Advance overdue subscription due dates, create due-today events, sort
   subscription_update:
     schedule: "35 2 * * *"
-    description: "Update subscription due dates and sort subscriptions."
+    title: Subscription due dates
+    group: nightly
+    description: "Rolls overdue subscription due dates forward by their cycle; a subscription due today gets a pending event."
 
-  # 02:45 Subscriptions that fell due → drafts in Arthik's inbox (reads subscription_update's events)
   arthik_subscriptions:
     schedule: "45 2 * * *"
-    description: "Hand due subscriptions to Arthik as drafts."
-    # options: { max_catch_up_days: 3, keep_days: 60 }
+    title: Subscriptions to Arthik
+    group: nightly
+    description: "Subscriptions that fell due become expense drafts in Arthik's inbox; drafts older than 60 days are dropped."
+    natlas: dry
+    options: { max_catch_up_days: 3, keep_days: 60 }
 
-  # 02:55 Advance overdue events, reopen recurring, purge old closed, sort (after both event writers)
   event_update:
     schedule: "55 2 * * *"
-    description: "Update recurring events, overdue events, sorting and closed items."
-    # options: { purge_after_days: 365 }
+    title: Event update
+    group: nightly
+    description: "Overdue events → pending today, recurring → next date, closed recurring reopened; purges closed one-time events after a year; sorts."
+    natlas: dry
+    options: { purge_after_days: 365 }
 
-  # 03:15 Copy all Google Calendar events (birthdays, holidays, your events) to calendar.md
   calendar_sync:
     schedule: "15 3 * * *"
-    description: "Sync Google Calendar events to calendar.md."
-    # options: { past_days: 7, ahead_days: 365, exclude: [], categories: { Family: family } }
+    title: Google Calendar sync
+    group: nightly
+    description: "Copies every visible Google Calendar (events, birthdays, holidays) into calendar.md, 7 days back to a year ahead."
+    options: { past_days: 7, ahead_days: 365, exclude: [], categories: {} }
 
-  # 03:25 Regenerate the health site — nightly, and within seconds of a health.md edit
-  health_website:
-    schedule: "25 3 * * *"
-    description: "Create Health Website."
-    watch: [/data/notes/data/health.md]
-
-  # 03:35 Generate the daily agenda (after events, subscriptions, calendar)
   daily_update:
     schedule: "35 3 * * *"
-    description: "Generate daily agenda."
-    # options: { upcoming_days: 7 }
+    title: Daily agenda
+    group: nightly
+    description: "Writes the agenda (overdue, today, next 7 days) from events, subscriptions, calendar.md and calendar-local.md."
+    options: { upcoming_days: 7 }
 
-  # 03:45 (1 January) Roll archive files into previous year's folder
   archive_rollover:
     schedule: "45 3 1 1 *"
-    description: "Move archive files into previous year's folder."
+    title: Yearly archive rollover
+    group: nightly
+    description: "On 1 January moves loose archive files into a folder named after the previous year."
+    natlas: off
 
-  # ── Nightly: backup (internal/backup) ──
-
-  # 03:55 The whole vault → paths.backups/notes_YYYYMMDD_HHMMSS.tar.gz, checked before it is kept;
-  # archives older than keep_days are deleted after a good backup. Restore: tar -xzf <file> -C <dir>
   notes_backup:
     schedule: "55 3 * * *"
     timeout: 1800
-    description: "Backup: notes vault to a tar.gz in paths.backups."
-    # options: { prefix: notes, keep_days: 30, exclude: [.stversions] }
+    title: Notes backup
+    group: nightly
+    description: "Packs the whole vault into notes_YYYYMMDD_HHMMSS.tar.gz in the backups folder, checks it, deletes archives older than 30 days."
+    options: { prefix: notes, keep_days: 30, exclude: [] }
+
+  # ── Places (Google Takeout ⇄ location.md) ──
+
+  maps_import:
+    schedule: "25 4 * * *"
+    watch: [data/kronos/inbox/maps]
+    title: Import saved places
+    group: places
+    description: "Google Takeout files dropped into data/kronos/inbox/maps become new places in location.md (no duplicates, no ids)."
+    options: { dedupe_m: 100, types: {}, settle_s: 60, notify: true }
+
+  maps_export:
+    schedule: "35 4 * * *"
+    watch: [data/location.md]
+    title: Export places to KML
+    group: places
+    description: "Writes location.md as data/kronos/location.kml (one folder per type) for Google My Maps or Organic Maps."
+    # options: { file: data/kronos/location.kml }
 
   # ── Morning ──
 
-  # 05:40 Morning briefing: agenda (+ Pulse brief) goes to Omnimo, which adds Nimo's commentary
   nimo_briefing:
     schedule: "40 5 * * *"
-    description: "Queue daily agenda as an Omnimo briefing."
+    title: Morning briefing
+    group: morning
+    description: "Sends the agenda (plus Pulse's brief) to Omnimo, which posts it on Telegram with Nimo's commentary."
 
-  # ── Late morning: monitors (internal/watch), told only when something changes ──
-  # State: paths.watch/<name>.yml (rewritten only on change). Common options:
-  #   notify: [telegram, kshan]  where changes go (Telegram via Omnimo; the phone's inbox)
-  #   fail_after: 3              failed checks in a row before one alert
-  #   timeout_s: 30              per request
+  # ── Monitors: told only when something changes ──
+  # State: paths.watch/<name>.yml. Common options: notify [telegram, kshan], fail_after 3, timeout_s 30.
   # Test without storing or sending: kronos run watch_<name> --dry-run
 
-  # 11:15 Gold rate per gram (any city / purity; another site via url + pattern). City: .env KRONOS_GOLD_CITY
+  watch_rewards:
+    schedule: "40 9,15,21 * * *"
+    skip_if_busy: true
+    catch_up: false
+    timeout: 300
+    title: Microsoft Rewards
+    group: monitors
+    description: "New items and points changes in the public Microsoft Rewards (India) catalog."
+    options: { market: in, pages: [featured, giftcards, donate, sweepstakes], notify_price: true, notify_removed: false, notify: [telegram] }
+
   watch_gold:
     schedule: "15 11 * * *"
     catch_up: false
     timeout: 120
-    description: "Watch: gold rate."
+    title: Gold rate
+    group: monitors
+    description: "Today's gold rate per gram for your city (Angel One, then Groww, then cleartax)."
     options:
-      city: ${KRONOS_GOLD_CITY}
+      city: ${KRONOS_CITY}
       karat: 22
-    # more options: { urls: [angelone, groww, cleartax pages, tried in order], url: one page instead, pattern: '₹\s*([\d,]+(?:\.\d+)?)\s*per gram for {karat}\s*(?:K|karat|carat)\b', notify: [telegram, kshan] }
+      notify: [telegram, kshan]
 
-  # 11:35 Cheapest registrar per TLD (transfer + 1st renewal)
   watch_domains:
     schedule: "35 11 * * *"
     catch_up: false
     timeout: 300
-    description: "Watch: domain prices."
-    options: { tlds: [ar], rank_by: total, top: 1 }
-    # more options: { sources: [domainoffer, tld-list], max_pages: 5, notify: [telegram, kshan] }
+    title: Domain prices
+    group: monitors
+    description: "Cheapest registrar per TLD (transfer + first renewal) from domainoffer.net and tld-list.com."
+    options: { tlds: [ar], rank_by: total, top: 1, sources: [domainoffer, tld-list], max_pages: 5, notify: [telegram, kshan] }
 
-  # ── Hourly lanes (listed after the daily jobs, so those go first in a shared minute) ──
+  # ── Phone (Kshan) lanes, every hour ──
 
-  # :00/:30 08–22 Pulse (internal/pulse): snapshot today's phone log; nudge apps over their usual
-  # and steps unlikely to finish
   pulse_watch:
     schedule: "*/30 8-22 * * *"
-    description: "Pulse: intraday snapshot and nudges."
+    title: Pulse check-in
+    group: phone
+    description: "Pulse: snapshot of today's phone log; nudges an app past its usual and steps unlikely to finish."
 
-  # :10 Pulse: final days → baselines, goals, warnings, weekly/monthly rollups, briefing part
   pulse_rollup:
     schedule: "10 * * * *"
-    description: "Pulse: baselines, goals and rollups from final phone days."
-    # options: { briefing_at: '05:40' }   # keep equal to nimo_briefing's time
+    title: Pulse rollup
+    group: phone
+    description: "Pulse: final phone days → baselines, goals, warnings, weekly/monthly reports and the briefing lines."
+    # options: { briefing_at: '05:40' }   # default: nimo_briefing's time
 
-  # :17/:47 Kshan (internal/kshan): event drafts typed on the phone (`e dentist fri 5pm`) → data/event.md
   kshan_events:
     schedule: "17,47 * * * *"
     catch_up: false
-    description: "Kshan: import event drafts into event.md."
-    # options: { max_age_days: 30 }
+    title: Phone event drafts
+    group: phone
+    description: "Event drafts typed on the phone (e dentist fri 5pm) become events in event.md."
+    options: { max_age_days: 30 }
 
-  # :20 Kshan: weather for the Clock widget: Kshan's location.md → open-meteo → weather.md.
-  # Runs at start, hourly and ~10–20 s after location.md changes; skips the call while
-  # weather.md is < every−10 min old and the location is unchanged (reason: tap always fetches).
-  # lat/lon/place: fallback when location.md is missing (.env KRONOS_WEATHER_*; unset → skip until Kshan writes one)
   kshan_weather:
     schedule: "20 * * * *"
     run_at_start: true
-    watch: [/data/notes/logs/kshan/weather/location.md]
+    watch: [logs/kshan/weather/location.md]
     catch_up: false
     timeout: 120
-    description: "Kshan: weather file from open-meteo."
+    title: Phone weather
+    group: phone
+    description: "Weather for the phone's location from open-meteo into weather.md for Kshan's Clock widget."
     options:
       hours: 6
-      lat: ${KRONOS_WEATHER_LAT}
-      lon: ${KRONOS_WEATHER_LON}
-      place: "${KRONOS_WEATHER_PLACE}"
-    # more options: { location_file: logs/kshan/weather/location.md, weather_file: logs/kshan/weather/weather.md, every: 60, timezone: auto, fail_hours: 6 }
-
-  # :40 Monitor: new items / points changes in the public Microsoft Rewards (India) catalog
-  watch_rewards:
-    schedule: "40 * * * *"
-    skip_if_busy: true
-    catch_up: false
-    timeout: 300
-    description: "Watch: Microsoft Rewards catalog."
-    # options: { market: in, pages: [featured, giftcards, donate, sweepstakes], notify_price: true, notify_removed: false, notify: [telegram] }
+      every: 60
+      timezone: auto
+      fail_hours: 6
+      lat: ${KRONOS_LAT}
+      lon: ${KRONOS_LON}
+      place: "${KRONOS_PLACE}"
 
   # ── Example script job (no rebuild needed; see scripts/disk_check.sh.example) ──
   # disk_check:
   #   schedule: "5 4 * * *"
+  #   title: Disk space
   #   description: "Warn when the disk is over 90% full."
+  #   natlas: run
   #   command: ["sh", "/app/scripts/disk_check.sh"]

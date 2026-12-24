@@ -8,8 +8,10 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -20,10 +22,30 @@ const DefaultPath = "/app/kronos.yml"
 // Config is the parsed kronos.yml.
 type Config struct {
 	File     string
-	Paths    map[string]string
+	Paths    map[string]string // absolute after Parse (relative ones resolved under paths.vault)
 	Settings Settings
+	Natlas   Natlas
 	Jobs     []Job
 }
+
+// Natlas is the natlas: block — the Natlas "Kronos" tab (see internal/natlas).
+type Natlas struct {
+	Enabled       bool   `yaml:"enabled"`        // false = no jobs.md/runs.md at all
+	Default       string `yaml:"default"`        // run | dry | off for jobs without natlas:
+	Hold          string `yaml:"hold"`           // "HH:MM-HH:MM": requests wait while the nightly batch runs
+	ExpireMinutes int    `yaml:"expire_minutes"` // a request seen later than this after it was made expires
+	MaxQueued     int    `yaml:"max_queued"`     // more waiting requests than this are refused
+	KeepRuns      int    `yaml:"keep_runs"`      // runs kept in runs.md; older finished ones move to the monthly log
+	PollSeconds   int    `yaml:"poll_seconds"`   // how often runs.md is checked
+	Plugin        bool   `yaml:"plugin"`         // write the Natlas plugin.yml next to jobs.md (Natlas loads it from its data folder)
+}
+
+// Natlas modes of a job (jobs.<name>.natlas).
+const (
+	NatlasRun = "run" // real and dry runs from Natlas
+	NatlasDry = "dry" // dry runs only
+	NatlasOff = "off" // not offered
+)
 
 // Settings are global knobs (settings: in kronos.yml).
 type Settings struct {
@@ -37,7 +59,10 @@ type Settings struct {
 type Job struct {
 	Name        string         `yaml:"-"`
 	Schedule    string         `yaml:"schedule"`     // cron (5 fields) | @startup | @daemon | @manual
-	Description string         `yaml:"description"`  //
+	Title       string         `yaml:"title"`        // short name shown in Natlas (default: the job name)
+	Group       string         `yaml:"group"`        // section in Natlas: start, nightly, morning, monitors, phone, places
+	Description string         `yaml:"description"`  // one line: what the job does
+	Natlas      string         `yaml:"natlas"`       // run | dry | off; empty = natlas.default
 	Enabled     *bool          `yaml:"enabled"`      // default true
 	Timeout     int            `yaml:"timeout"`      // seconds; 0 = settings.timeout_seconds
 	CatchUp     *bool          `yaml:"catch_up"`     // default true (cron jobs only)
@@ -54,33 +79,52 @@ func (j Job) IsEnabled() bool { return j.Enabled == nil || *j.Enabled }
 // CatchesUp reports whether a missed cron run is caught up on boot.
 func (j Job) CatchesUp() bool { return j.CatchUp == nil || *j.CatchUp }
 
-// defaultPaths are used for any key missing from paths: in kronos.yml (container
-// paths; the host folders behind them come from .env via docker-compose.yml).
+// DisplayTitle is title:, or the job name with spaces ("notes_backup" → "Notes backup").
+func (j Job) DisplayTitle() string {
+	if j.Title != "" {
+		return j.Title
+	}
+	t := strings.ReplaceAll(j.Name, "_", " ")
+	if t == "" {
+		return t
+	}
+	return strings.ToUpper(t[:1]) + t[1:]
+}
+
+// NatlasMode is the job's natlas: mode, or the default from the natlas: block.
+func (c *Config) NatlasMode(j Job) string {
+	if j.Natlas != "" {
+		return j.Natlas
+	}
+	return c.Natlas.Default
+}
+
+// defaultPaths are used for any key missing from paths: in kronos.yml. A relative path is
+// resolved under vault (the notes vault mount); the host folders come from .env via compose.yml.
 var defaultPaths = map[string]string{
-	"logs":             "/data/notes/logs/kronos",
-	"state":            "/data/notes/logs/kronos/state.json",
-	"outbox":           "/data/notes/data/outbox",
-	"events":           "/data/notes/data/event.md",
-	"event_backup":     "/data/notes/data/event.md.bck",
-	"subscriptions":    "/data/notes/data/subscription.md",
-	"calendar":         "/data/notes/data/calendar.md",
-	"health":           "/data/notes/data/health.md",
-	"inbox":            "/data/notes/inbox",
-	"archive":          "/data/notes/archive",
-	"daily":            "/data/notes/inbox/daily.md",
-	"finance_inbox":    "/data/notes/data/finance/inbox",
-	"vault":            "/data/notes",                      // notes vault root (relative job options resolve here)
-	"pulse":            "/data/notes/logs/pulse",           // Pulse's own files: goals, baseline, state, rollups
-	"daily_logs":       "/data/notes/logs/kshan/daily",     // phone daily logs (Kshan writes)
-	"daily_logs_old":   "/data/notes/logs/rahi/daily",      // read-only fallback (RahiOS); "" = none
-	"phone_inbox":      "/data/notes/logs/kshan/inbox",     // messages for the phone (Kshan Inbox widget)
-	"phone_inbox_old":  "/data/notes/logs/rahi/inbox",      // read-only: read/ feedback of older messages; "" = none
-	"kshan_events":     "/data/notes/logs/kshan/events.md", // event drafts from the phone
-	"kshan_events_old": "/data/notes/logs/rahi/events.md",  // read-only fallback (RahiOS); "" = none
-	"watch":            "/data/notes/logs/watch",
-	"health_site":      "/data/health-site",
-	"backups":          "/data/backups", // .env KRONOS_BACKUP is mounted here (notes_backup)
-	"google_token":     "/app/config/token.json",
+	"vault":          "/data/notes",   // notes vault root (every relative path below lives here)
+	"backups":        "/data/backups", // .env KRONOS_BACKUP is mounted here (notes_backup)
+	"google_token":   "/app/config/token.json",
+	"logs":           "logs/kronos",
+	"state":          "logs/kronos/state.json",
+	"outbox":         "data/outbox",
+	"events":         "data/event.md",
+	"event_backup":   "data/event.md.bck",
+	"subscriptions":  "data/subscription.md",
+	"calendar":       "data/calendar.md",       // Google Calendar copy (calendar_sync writes)
+	"calendar_local": "data/calendar-local.md", // your own entries (Natlas "My calendar")
+	"locations":      "data/location.md",       // saved places (Kshan, Natlas, maps_import)
+	"inbox":          "inbox",
+	"archive":        "archive",
+	"daily":          "inbox/daily.md",
+	"finance_inbox":  "data/finance/inbox",
+	"natlas":         "data/kronos",            // jobs.md, runs.md, location.kml, inbox/maps/
+	"maps_inbox":     "data/kronos/inbox/maps", // drop Google Takeout files here (maps_import)
+	"pulse":          "logs/pulse",             // Pulse's own files: goals, baseline, state, rollups
+	"daily_logs":     "logs/kshan/daily",       // phone daily logs (Kshan writes)
+	"phone_inbox":    "logs/kshan/inbox",       // messages for the phone (Kshan Inbox widget)
+	"kshan_events":   "logs/kshan/events.md",   // event drafts from the phone
+	"watch":          "logs/watch",
 }
 
 // Load reads and validates a kronos.yml.
@@ -120,11 +164,13 @@ func Parse(raw []byte, file string) (*Config, error) {
 			CatchUpHours:   48,
 			Alerts:         true,
 		},
+		Natlas: Natlas{Default: NatlasRun, Hold: "02:00-04:05", ExpireMinutes: 15, MaxQueued: 5, KeepRuns: 50, PollSeconds: 5, Plugin: true},
 	}
 	for k, v := range defaultPaths {
 		cfg.Paths[k] = v
 	}
 	if len(doc.Content) == 0 { // empty file: defaults, no jobs
+		_ = resolvePaths(cfg.Paths, file)
 		return cfg, nil
 	}
 	if err := checkKeys(&doc, file); err != nil { // catch typos like "schedul:" instead of silently ignoring them
@@ -135,17 +181,25 @@ func Parse(raw []byte, file string) (*Config, error) {
 	var top struct {
 		Paths    map[string]string `yaml:"paths"`
 		Settings *Settings         `yaml:"settings"` // decoded over the defaults: unset keys keep them
+		Natlas   *Natlas           `yaml:"natlas"`   // decoded over the defaults too
 		Jobs     yaml.Node         `yaml:"jobs"`
 	}
 	top.Settings = &cfg.Settings
+	top.Natlas = &cfg.Natlas
 	if err := doc.Decode(&top); err != nil {
 		return nil, fmt.Errorf("config %s: %v", file, err)
 	}
 	for k, v := range top.Paths {
 		cfg.Paths[k] = v
 	}
+	if err := resolvePaths(cfg.Paths, file); err != nil {
+		return nil, err
+	}
 	if cfg.Settings.TickSeconds < 1 {
 		cfg.Settings.TickSeconds = 10
+	}
+	if err := cfg.Natlas.check(file); err != nil {
+		return nil, err
 	}
 
 	if top.Jobs.Kind != 0 && top.Jobs.Kind != yaml.MappingNode {
@@ -166,9 +220,78 @@ func Parse(raw []byte, file string) (*Config, error) {
 		if j.Schedule == "" {
 			return nil, fmt.Errorf("config %s: job %q has no schedule", file, name)
 		}
+		switch j.Natlas {
+		case "", NatlasRun, NatlasDry, NatlasOff:
+		default:
+			return nil, fmt.Errorf("config %s: job %q: natlas must be run, dry or off (got %q)", file, name, j.Natlas)
+		}
+		for i, w := range j.Watch { // relative watch paths live in the vault too
+			if w != "" && !filepath.IsAbs(w) {
+				j.Watch[i] = filepath.Join(cfg.Paths["vault"], w)
+			}
+		}
 		cfg.Jobs = append(cfg.Jobs, j)
 	}
 	return cfg, nil
+}
+
+// resolvePaths makes every relative path absolute under vault (which must be absolute).
+// An empty value stays empty (= switched off, for optional paths).
+func resolvePaths(paths map[string]string, file string) error {
+	vault := paths["vault"]
+	if !filepath.IsAbs(vault) {
+		return fmt.Errorf("config %s: paths.vault must be an absolute path (got %q)", file, vault)
+	}
+	for k, v := range paths {
+		if v != "" && !filepath.IsAbs(v) {
+			paths[k] = filepath.Join(vault, v)
+		}
+	}
+	return nil
+}
+
+// check validates the natlas: block.
+func (n *Natlas) check(file string) error {
+	switch n.Default {
+	case NatlasRun, NatlasDry, NatlasOff:
+	default:
+		return fmt.Errorf("config %s: natlas.default must be run, dry or off (got %q)", file, n.Default)
+	}
+	if n.Hold != "" {
+		if _, _, err := ParseHold(n.Hold); err != nil {
+			return fmt.Errorf("config %s: natlas.hold: %v", file, err)
+		}
+	}
+	if n.ExpireMinutes < 1 || n.MaxQueued < 1 || n.KeepRuns < 1 || n.PollSeconds < 1 {
+		return fmt.Errorf("config %s: natlas expire_minutes, max_queued, keep_runs and poll_seconds must be at least 1", file)
+	}
+	return nil
+}
+
+// ParseHold parses "HH:MM-HH:MM" into minutes after midnight (the end may be past midnight).
+func ParseHold(s string) (start, end int, err error) {
+	a, b, ok := strings.Cut(strings.TrimSpace(s), "-")
+	if !ok {
+		return 0, 0, fmt.Errorf("want HH:MM-HH:MM, got %q", s)
+	}
+	if start, err = clock(a); err == nil {
+		end, err = clock(b)
+	}
+	if err != nil {
+		return 0, 0, fmt.Errorf("want HH:MM-HH:MM, got %q", s)
+	}
+	return start, end, nil
+}
+
+// clock parses "HH:MM" into minutes after midnight.
+func clock(s string) (int, error) {
+	h, m, ok := strings.Cut(strings.TrimSpace(s), ":")
+	hh, err1 := strconv.Atoi(h)
+	mm, err2 := strconv.Atoi(m)
+	if !ok || err1 != nil || err2 != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
+		return 0, fmt.Errorf("bad time %q", s)
+	}
+	return hh*60 + mm, nil
 }
 
 // envRef matches ${KRONOS_NAME} and ${KRONOS_NAME:-default}.
@@ -207,11 +330,13 @@ func expandEnv(n *yaml.Node) {
 // Allowed keys at each level of kronos.yml. paths: and options: are free-form
 // (extra paths are passed to script jobs as KRONOS_<NAME>).
 var (
-	topKeys      = keySet("paths", "settings", "jobs")
+	topKeys      = keySet("paths", "settings", "natlas", "jobs")
 	settingsKeys = keySet("tick_seconds", "timeout_seconds", "catch_up_hours", "alerts")
-	jobKeys      = keySet("schedule", "description", "enabled", "timeout", "catch_up", "skip_if_busy", "run_at_start", "watch", "command", "options")
+	natlasKeys   = keySet("enabled", "default", "hold", "expire_minutes", "max_queued", "keep_runs", "poll_seconds", "plugin")
+	jobKeys      = keySet("schedule", "title", "group", "description", "natlas", "enabled", "timeout", "catch_up", "skip_if_busy", "run_at_start", "watch", "command", "options")
 )
 
+// keySet builds a lookup set of allowed keys.
 func keySet(keys ...string) map[string]bool {
 	m := make(map[string]bool, len(keys))
 	for _, k := range keys {
@@ -237,6 +362,10 @@ func checkKeys(doc *yaml.Node, file string) error {
 			if err := unknownKey(val, settingsKeys, file, "settings"); err != nil {
 				return err
 			}
+		case key == "natlas" && val.Kind == yaml.MappingNode:
+			if err := unknownKey(val, natlasKeys, file, "natlas"); err != nil {
+				return err
+			}
 		case key == "jobs" && val.Kind == yaml.MappingNode:
 			for j := 0; j+1 < len(val.Content); j += 2 {
 				if body := val.Content[j+1]; body.Kind == yaml.MappingNode {
@@ -250,6 +379,7 @@ func checkKeys(doc *yaml.Node, file string) error {
 	return nil
 }
 
+// unknownKey reports the first key of m that is not allowed.
 func unknownKey(m *yaml.Node, allowed map[string]bool, file, where string) error {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if k := m.Content[i]; !allowed[k.Value] {

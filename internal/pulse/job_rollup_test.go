@@ -1,6 +1,7 @@
 package pulse
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/dates"
 	"gitlab.com/niharokz/kronos/internal/job"
 )
@@ -160,5 +162,19 @@ func TestPulseObserveOnly(t *testing.T) {
 	}
 	if b, _ := LoadBrief(BriefFile(dir), c.Today); !strings.Contains(b.Text(), "learning: 4 of 7") {
 		t.Errorf("brief: %s", b.Text())
+	}
+}
+
+// The briefing time follows nimo_briefing's schedule.
+func TestBriefingAtFollowsSchedule(t *testing.T) {
+	for sched, want := range map[string]string{"40 5 * * *": "05:40", "5 7 * * *": "07:05", "@manual": "05:40"} {
+		cfg, err := config.Parse([]byte("jobs:\n  nimo_briefing: { schedule: '"+sched+"' }\n"), "k.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := job.NewCtx(context.Background(), cfg, config.Job{Name: "pulse_rollup"}, true, nil)
+		if got := briefingAt(c); got != want {
+			t.Errorf("%s → %s, want %s", sched, got, want)
+		}
 	}
 }

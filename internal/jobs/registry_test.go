@@ -10,6 +10,7 @@ import (
 	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/job"
 	_ "gitlab.com/niharokz/kronos/internal/kshan"
+	_ "gitlab.com/niharokz/kronos/internal/maps"
 	_ "gitlab.com/niharokz/kronos/internal/pulse"
 	_ "gitlab.com/niharokz/kronos/internal/watch"
 )

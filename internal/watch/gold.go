@@ -16,7 +16,7 @@ import (
 // last time is stored silently (sites differ by a few %, that is not a price change).
 //
 // options:
-//   city:    (required)           {city} in the urls; kronos.yml takes it from .env: ${KRONOS_GOLD_CITY}
+//   city:    (required)           {city} in the urls; kronos.yml takes it from .env: ${KRONOS_CITY}
 //   karat:   22                   {karat} in pattern (24, 22, 18)
 //   urls:    [angelone, groww, cleartax pages]   tried in order
 //   url:     one page instead of urls
@@ -54,7 +54,7 @@ const goldPattern = `₹\s*([\d,]+(?:\.\d+)?)\s*per gram for {karat}\s*(?:K|kara
 func fetchGold(c *job.Ctx, h *Client) (Gold, []string, error) {
 	g := Gold{City: strings.ToLower(strings.TrimSpace(c.String("city", ""))), Karat: c.Int("karat", 22)} // kronos.yml: jobs.watch_gold.options
 	if g.City == "" {
-		return g, nil, fmt.Errorf("options.city is empty – set KRONOS_GOLD_CITY in .env")
+		return g, nil, fmt.Errorf("options.city is empty – set KRONOS_CITY in .env")
 	}
 	pat := strings.ReplaceAll(c.String("pattern", goldPattern), "{karat}", fmt.Sprint(g.Karat))
 	re, err := regexp.Compile("(?i)" + pat)

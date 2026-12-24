@@ -1,0 +1,32 @@
+# Kronos — the Nimory job scheduler. Host values come from .env (see .env.example);
+# nothing personal is in this file. No ports: Kronos only reads and writes files.
+services:
+  kronos:
+    build: .
+    image: kronos:local
+    container_name: kronos
+    restart: unless-stopped
+    init: true
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:                                  # only these reach the container
+      TZ: ${TZ:-UTC}
+      KRONOS_LAT: ${KRONOS_LAT:-}                 # kshan_weather fallback place (kronos.yml ${KRONOS_LAT})
+      KRONOS_LON: ${KRONOS_LON:-}
+      KRONOS_PLACE: ${KRONOS_PLACE:-}
+      KRONOS_CITY: ${KRONOS_CITY:-}               # watch_gold city
+    volumes:
+      - ${NOTE_PATH:?set NOTE_PATH in .env}:/data/notes
+      - ${KRONOS_BACKUP:?set KRONOS_BACKUP in .env}:/data/backups
+      - ./kronos.yml:/app/kronos.yml:ro
+      - ./config:/app/config                      # Google token (rewritten on refresh)
+      - ./scripts:/app/scripts:ro                 # script jobs
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 256m
+    stop_grace_period: 1m                         # a running job finishes before the container stops
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

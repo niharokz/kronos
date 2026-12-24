@@ -1,0 +1,88 @@
+# Kronos: every job of the Kronos scheduler — schedule, last result, log — with Run and Dry run.
+#
+# Shipped by Kronos (integrations/natlas). Kronos writes this file to <vault>/data/kronos/plugin.yml
+# (natlas.plugin in kronos.yml), so Natlas (1.0.4 or later) loads it from its data folder once
+# natlas.yml lists `kronos`; the phone app finds it in the synced folder.
+#
+# Two files next to it (Natlas paths kronos/…):
+#   jobs.md  written only by Kronos, read-only here
+#   runs.md  run requests: Run now / Dry run add one {job, dry_run, requested, status: queued, source: natlas};
+#            Kronos runs it and fills status, times, summary and log
+# Natlas never runs anything itself. Contract (every field, status flow, refusals): CONTRACT.md.
+
+title: Kronos
+icon: clock
+description: Scheduled jobs - last result, log, run now
+view: jobs
+file: kronos/runs.md
+
+jobs:
+  list: jobs
+  runs: runs
+  request: { status: queued, source: natlas }
+  active: [queued, running]
+  refresh: 5      # seconds between reloads while a run is queued or running
+  idle: 30        # otherwise
+
+collections:
+  - id: jobs
+    label: Jobs
+    file: kronos/jobs.md
+    path: jobs
+    readonly: true
+    note: "Kronos {kronos} · updated {updated}"
+    fields:
+      - { key: id, type: text }
+      - { key: title, type: text }
+      - { key: group, type: select, options: data }
+      - { key: description, type: textarea }
+      - { key: schedule, type: text }
+      - { key: cron, type: text }
+      - { key: enabled, type: bool }
+      - { key: natlas_run, label: Can run from Natlas, type: bool }
+      - { key: natlas_mode, label: From Natlas, type: select, options: [run, dry, off],
+          tones: { run: ok, dry: warn, off: muted } }
+      - { key: next_run, label: Next run, type: text }
+      - { key: last_run, label: Last run, type: text }
+      - { key: last_status, label: Last result, type: select, options: [ok, fail, skip, running, never],
+          tones: { ok: ok, fail: bad, skip: muted, running: accent, never: muted } }
+      - { key: last_ok, label: Last OK, type: text }
+      - { key: duration_s, label: Took (s), type: number }
+      - { key: last_error, label: Error, type: textarea }
+      - { key: log_tail, label: Log, type: textarea }
+      - { key: updated, type: text }
+    list:
+      title: title
+      subtitle: [schedule, last_run]
+      badges: [last_status]
+      search: [title, id, group, description]
+      filters: [group, last_status]
+    widgets:
+      - { label: Jobs, count: {} }
+      - { label: Failed, count: { last_status: fail }, tone: bad }
+
+  - id: runs
+    label: Runs
+    path: runs
+    id_from: job
+    new_at: start
+    fields:
+      - { key: job, type: text, required: true }
+      - { key: dry_run, label: Dry run, type: bool }
+      - { key: status, type: select, options: [queued, running, done, failed, refused, expired], default: queued,
+          tones: { queued: warn, running: accent, done: ok, failed: bad, refused: warn, expired: muted } }
+      - { key: source, type: text }
+      - { key: requested, type: text }
+      - { key: note, type: text }
+      - { key: started, type: text }
+      - { key: finished, type: text }
+      - { key: duration_s, label: Took (s), type: number }
+      - { key: summary, type: textarea }
+      - { key: log_tail, label: Log, type: textarea }
+    list:
+      title: job
+      subtitle: [requested, summary, note]
+      badges: [status]
+      search: [job, summary, note]
+      filters: [status]
+      sort: [-requested]

@@ -34,6 +34,7 @@ func testCtx(t *testing.T, today string, dry bool) (*job.Ctx, string, *bytes.Buf
   event_backup: `+dir+`/event.md.bck
   subscriptions: `+dir+`/subscription.md
   calendar: `+dir+`/calendar.md
+  calendar_local: `+dir+`/calendar-local.md
   daily: `+dir+`/daily.md
 `), "test.yml")
 	if err != nil {

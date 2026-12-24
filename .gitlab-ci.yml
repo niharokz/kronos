@@ -1,4 +1,4 @@
-# Checks every push and merge request: formatting, vet, tests, and a build.
+# Checks every push and merge request: formatting, vet, tests, version, nothing private, a build.
 image: golang:1.23-alpine
 
 variables:
@@ -8,9 +8,13 @@ stages: [check]
 
 check:
   stage: check
+  before_script:
+    - apk add --no-cache git
   script:
     - test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w ."; exit 1; }
     - go mod verify
     - go vet ./...
     - go test ./...
+    - grep -q "^## $(cat VERSION) " CHANGELOG.md || { echo "CHANGELOG.md has no section for $(cat VERSION)"; exit 1; }
+    - sh tools/check-public.sh
     - go build -trimpath -o /dev/null ./cmd/kronos

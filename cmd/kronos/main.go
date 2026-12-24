@@ -18,11 +18,14 @@ import (
 	"time"
 	_ "time/tzdata" // bundled zone data, so .env TZ works in a minimal image
 
+	plugin "gitlab.com/niharokz/kronos/integrations/natlas"
 	_ "gitlab.com/niharokz/kronos/internal/backup" // registers notes_backup
 	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/job"
 	_ "gitlab.com/niharokz/kronos/internal/jobs"  // registers the vault jobs
 	_ "gitlab.com/niharokz/kronos/internal/kshan" // registers kshan_*
+	_ "gitlab.com/niharokz/kronos/internal/maps"  // registers maps_import, maps_export
+	"gitlab.com/niharokz/kronos/internal/natlas"
 	"gitlab.com/niharokz/kronos/internal/outbox"
 	"gitlab.com/niharokz/kronos/internal/pulse" // registers pulse_*
 	"gitlab.com/niharokz/kronos/internal/scheduler"
@@ -42,6 +45,8 @@ Usage:
   kronos next [n]                    the next n scheduled runs (default 10)
   kronos health                      PASS/FAIL per job; exit 1 if any job failed or missed a run
   kronos jobs                        built-in Go jobs available to kronos.yml
+  kronos check                       validate kronos.yml, folders and the Natlas plugin; exit 1 on FAIL
+  kronos natlas-plugin               print the Natlas plugin.yml (Kronos also writes it to paths.natlas)
   kronos notify [--kind K] [--title T] "text"
                                      send a Telegram message via Omnimo (text may come from stdin)
   kronos version
@@ -71,6 +76,9 @@ func main() {
 		return
 	case "pulse-fixture": // no kronos.yml needed
 		os.Exit(pulseFixture(args))
+	case "natlas-plugin":
+		os.Stdout.Write(plugin.PluginYML)
+		return
 	}
 
 	cfg, err := config.Load(config.Path())
@@ -89,6 +97,8 @@ func main() {
 		next(cfg, args, os.Stdout)
 	case "health":
 		os.Exit(health(cfg, os.Stdout))
+	case "check":
+		os.Exit(check(cfg, os.Stdout))
 	case "notify":
 		notify(cfg, args)
 	default:
@@ -105,7 +115,14 @@ func fatal(err error) {
 func serve(cfg *config.Config) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	scheduler.New(cfg, os.Stdout).Run(ctx)
+	s := scheduler.New(cfg, os.Stdout)
+	if cfg.Natlas.Enabled { // kronos.yml: natlas.enabled — jobs.md and runs.md for the Natlas tab
+		b := natlas.New(cfg, s, version, job.NewLogger("natlas", cfg.Paths["logs"], os.Stdout))
+		b.Plugin = plugin.PluginYML
+		s.SetHooks(b)
+		go b.Loop(ctx)
+	}
+	s.Run(ctx)
 }
 
 // runJob runs one job now, logs like a scheduled run, and records its state.
