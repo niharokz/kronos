@@ -26,3 +26,4 @@ patch/
 patches/
 *.zip
 *.bak
+.bck/
