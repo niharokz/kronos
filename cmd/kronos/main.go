@@ -36,7 +36,7 @@ Usage:
   kronos serve                       run the scheduler (the container's main process)
   kronos run <job> [--dry-run]       run one job now; --dry-run prints what would change
              [--now 'YYYY-MM-DD HH:MM']   pretend it is this time (needs --dry-run)
-  kronos list                        jobs, schedules, next and last runs
+  kronos list [-v]                   jobs, status, last and next run, when they run; -v adds cron and description
   kronos next [n]                    the next n scheduled runs (default 10)
   kronos health                      PASS/FAIL per job; exit 1 if any job failed or missed a run
   kronos jobs                        built-in Go jobs available to kronos.yml
@@ -85,7 +85,10 @@ func main() {
 	case "run":
 		os.Exit(runJob(cfg, args))
 	case "list":
-		list(cfg, os.Stdout)
+		fs := flag.NewFlagSet("list", flag.ExitOnError)
+		verbose := fs.Bool("v", false, "also show the cron and the description")
+		_ = fs.Parse(args)
+		list(cfg, *verbose, os.Stdout)
 	case "next":
 		next(cfg, args, os.Stdout)
 	case "health":
@@ -193,11 +196,18 @@ func testOptions(dry bool, now string) (scheduler.Options, error) {
 	return o, nil
 }
 
-func list(cfg *config.Config, out io.Writer) {
+// list prints one line per job, the schedule in the same words as Natlas; verbose adds the cron and the description.
+func list(cfg *config.Config, verbose bool, out io.Writer) {
 	st, _ := state.Load(cfg.Paths["state"]) // kronos.yml: paths.state
 	now := time.Now()
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "JOB\tSCHEDULE\tNEXT\tLAST RUN\tSTATUS\tDESCRIPTION")
+	line := func(short []string, more ...string) {
+		if verbose {
+			short = append(short, more...)
+		}
+		fmt.Fprintln(w, strings.Join(short, "\t"))
+	}
+	line([]string{"JOB", "STATUS", "LAST RUN", "NEXT", "WHEN"}, "CRON", "DESCRIPTION")
 	for _, j := range cfg.Jobs {
 		nextRun := "-"
 		kind, sched, err := scheduler.ParseSchedule(j.Schedule)
@@ -209,17 +219,14 @@ func list(cfg *config.Config, out io.Writer) {
 		case kind == scheduler.Cron:
 			nextRun = sched.Next(now).Format("Mon 02 Jan 15:04")
 		}
-		if len(j.Watch) > 0 {
-			nextRun += " +watch"
-		}
 		last, status := "-", "-"
 		if s, ok := st.Jobs[j.Name]; ok {
-			last, status = s.LastRun.Format("2006-01-02 15:04"), s.LastStatus
+			last, status = s.LastRun.Format("02 Jan 15:04"), s.LastStatus
 		}
 		if _, ok := job.Lookup(j.Name); !ok && len(j.Command) == 0 {
 			status = "NO JOB"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", j.Name, j.Schedule, nextRun, last, status, j.Description)
+		line([]string{j.Name, status, last, nextRun, natlas.Human(j)}, j.Schedule, j.Description)
 	}
 	w.Flush()
 }

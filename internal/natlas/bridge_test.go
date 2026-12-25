@@ -415,8 +415,13 @@ func TestHuman(t *testing.T) {
 	for in, want := range map[string]string{
 		"55 3 * * *": "daily 03:55", "40 9,15,21 * * *": "daily 09:40, 15:40, 21:40", "10 * * * *": "hourly at :10",
 		"17,47 * * * *": "hourly at :17 and :47", "*/30 8-22 * * *": "every 30 min, 08:00–22:59", "45 3 1 1 *": "1 Jan 03:45",
-		"@startup": "at start", "@manual": "on request", "0 4 * * 1": "Mon 04:00", "0 4 * * 1-5": "0 4 * * 1-5",
+		"@startup": "at start", "@manual": "on request", "0 4 * * 1": "Mon 04:00", "0 4 * * 1-5": "Mon–Fri 04:00",
 		"35 11 * * 1": "Mon 11:35", "15 3,13 * * *": "daily 03:15, 13:15", "20 5-23 * * *": "hourly at :20, 05:20–23:20",
+		"0 9 * * 1,4": "Mon, Thu 09:00", "0 9 * * 1-5": "Mon–Fri 09:00", "0 9 * * 0": "Sun 09:00", "0 9 * * 7": "Sun 09:00",
+		"0 9 * * 6,7": "Sat, Sun 09:00", "0 9 * * 5-7": "Fri–Sun 09:00",
+		// other shapes stay as written
+		"0 9 1 * 1": "0 9 1 * 1", "0 9,15 * * 1-5": "0 9,15 * * 1-5", "0 9 * * 1-3,5": "0 9 * * 1-3,5", "0 9 * * 5-1": "0 9 * * 5-1",
+		"0 9 * * 8": "0 9 * * 8", "0 9 * * mon": "0 9 * * mon", "0 9 * * */2": "0 9 * * */2", "0 */6 * * *": "0 */6 * * *",
 	} {
 		if got := humanSchedule(in); got != want {
 			t.Errorf("%q → %q, want %q", in, got, want)

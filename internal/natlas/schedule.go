@@ -11,7 +11,7 @@ import (
 
 var months = []string{"", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
 
-// Human describes a job's schedule in words: "daily 03:55", "hourly at :10", "at start".
+// Human describes a job's schedule in words, for Natlas and `kronos list`: "daily 03:55", "Mon 11:35", "at start".
 func Human(j config.Job) string {
 	s := humanSchedule(j.Schedule)
 	if j.RunAtStart {
@@ -41,8 +41,8 @@ func humanSchedule(s string) string {
 	mins, okM := nums(min)
 	hours, okH := nums(hour)
 	if dow != "*" {
-		if d, err := strconv.Atoi(dow); err == nil && d >= 0 && d <= 7 && dom == "*" && mon == "*" && okM && okH && len(mins) == 1 && len(hours) == 1 {
-			return fmt.Sprintf("%s %02d:%02d", time.Weekday(d % 7).String()[:3], hours[0], mins[0])
+		if days, ok := weekdays(dow); ok && dom == "*" && mon == "*" && okM && okH && len(mins) == 1 && len(hours) == 1 {
+			return fmt.Sprintf("%s %02d:%02d", days, hours[0], mins[0])
 		}
 		return s
 	}
@@ -85,6 +85,27 @@ func humanSchedule(s string) string {
 		}
 	}
 	return s
+}
+
+// weekdays words a day-of-week field: "1" → Mon, "1,4" → Mon, Thu, "1-5" → Mon–Fri; 0 and 7 are Sun.
+func weekdays(s string) (string, bool) {
+	from, to, isRange := strings.Cut(s, "-")
+	sep := ", "
+	if isRange {
+		s, sep = from+","+to, "–"
+	}
+	days, ok := nums(s)
+	if !ok || isRange && (len(days) != 2 || days[0] >= days[1]) {
+		return "", false
+	}
+	var names []string
+	for _, d := range days {
+		if d < 0 || d > 7 {
+			return "", false
+		}
+		names = append(names, time.Weekday(d % 7).String()[:3])
+	}
+	return strings.Join(names, sep), true
 }
 
 // nums parses "5" or "17,47" into numbers.

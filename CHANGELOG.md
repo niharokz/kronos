@@ -3,6 +3,13 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.2.8 - 2026-12-25
+
+Schedules in plain words. No job, time or setting changes.
+
+- **Several weekdays and weekday ranges in words**, in Natlas and `kronos list`: `Mon, Thu 09:00`, `Mon–Fri 09:00`. Other shapes are still shown as written.
+- **`kronos list` is short:** job, status, last run (without the year), next run, and when it runs in the same words as Natlas, with `at start` and `on change` (was `+watch`). `kronos list -v` adds the cron and the description.
+
 ## 1.2.7 - 2026-12-25
 
 - **`vault_check` skips `.trash`:** `kronos.yml.example` sets `exclude: [.trash]`, so conflict copies among deleted notes are no longer reported. The built-in default stays `[]`.

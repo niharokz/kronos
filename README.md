@@ -458,7 +458,7 @@ Run inside the container (`docker exec kronos kronos …`):
 ```
 kronos run <job> [--dry-run]    run a job now; --dry-run prints the diff and changes nothing
      [--now 'YYYY-MM-DD HH:MM'] pretend it is this time (needs --dry-run)
-kronos list                     jobs, schedule, next run, last run, status
+kronos list [-v]                jobs: status, last run, next run, when (in words, as in Natlas); -v adds cron and description
 kronos next [n]                 the next n scheduled runs
 kronos health                   PASS/FAIL per job (failed or missed run); exit 1 on FAIL
 kronos check                    validate kronos.yml, folders, token, personal values, Natlas plugin; exit 1 on FAIL

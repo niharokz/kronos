@@ -2,7 +2,7 @@
 
 > Complete reference for the code: every file, job, data contract and rule, and (§14) every function.
 > Share this file (plus only the files being changed) instead of the full source.
-> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-25 (v1.2.7: vault_check skips .trash).
+> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-25 (v1.2.8: schedules in words, short `kronos list`).
 
 ---
 
@@ -67,7 +67,7 @@ integrations/natlas/
   embed.go                   PluginYML (embedded for `kronos check` / `kronos natlas-plugin`)
 
 cmd/kronos/
-  main.go                    CLI: serve | run <job> [--dry-run] [--now] | list | next [n] | health | check | jobs | natlas-plugin | notify | version
+  main.go                    CLI: serve | run <job> [--dry-run] [--now] | list [-v] | next [n] | health | check | jobs | natlas-plugin | notify | version
   check.go                   kronos check: config, jobs, writable folders, token, personal values, plugin.yml, jobs.md/runs.md
   main_test.go               test flags (--now rules)
 
@@ -125,7 +125,7 @@ internal/backup/             module "backup" (§6.11): doc.go, backup.go (notes_
 internal/natlas/             the Natlas bridge (§6.12)
   doc.go                     file roles and the write rules
   contract.go                field lists, statuses, ValidatePlugin
-  schedule.go                Human: cron → words
+  schedule.go                Human: cron → words (jobs.md and `kronos list`)
   redact.go                  Redact / RedactAll
   bridge.go                  Bridge (scheduler.Hooks): New, seed, Ready, JobStarted, JobFinished, Loop, saveOwn, alert
   jobs.go                    writeJobs, jobRecord, previousJobs, removeConflicts
@@ -558,7 +558,7 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `serve`
 - `runJob` — runs one job now, logs like a scheduled run, and records its state.
 - `testOptions` — turns the test flags into run options; --now is only allowed in a dry run.
-- `list`
+- `list` — prints one line per job, the schedule in the same words as Natlas; verbose adds the cron and the description.
 - `next`
 - `health` — reports each scheduled job: FAIL if its last run failed or a
 - `firstLine`
@@ -877,8 +877,9 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 
 #### `internal/natlas/schedule.go`
 
-- `Human` — describes a job's schedule in words: "daily 03:55", "hourly at :10", "at start".
+- `Human` — describes a job's schedule in words, for Natlas and `kronos list`: "daily 03:55", "Mon 11:35", "at start".
 - `humanSchedule` — handles the shapes kronos.yml uses; anything else stays as written.
+- `weekdays` — words a day-of-week field: "1" → Mon, "1,4" → Mon, Thu, "1-5" → Mon–Fri; 0 and 7 are Sun.
 - `nums` — parses "5" or "17,47" into numbers.
 - `isNum` — reports whether s is a whole number.
 
