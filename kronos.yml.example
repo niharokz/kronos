@@ -169,7 +169,7 @@ jobs:
     group: nightly
     description: "After the backup: finds Syncthing conflict copies and data files that are broken or missing. Only reads; reports file names."
     natlas: run
-    options: { exclude: [], notify: [telegram, phone], location_file: data/location.md }
+    options: { exclude: [.trash], notify: [telegram, phone], location_file: data/location.md }
 
   # ── Morning ──
 

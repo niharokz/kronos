@@ -187,7 +187,7 @@ Problems give one Telegram message and one card in the phone's inbox, with file 
 
 | Option | Default | |
 |---|---|---|
-| `exclude` | `[]` | folders to skip whole, by vault path or name, e.g. `[.stversions]` if Syncthing keeps old versions in the vault |
+| `exclude` | `[]` | folders to skip whole, by vault path or name, e.g. `[.stversions]` if Syncthing keeps old versions in the vault. `kronos.yml.example` sets `[.trash]`: deleted notes are not checked |
 | `notify` | `[telegram, phone]` | where problems go |
 | `location_file` | `data/location.md` | the saved-places file (Kshan and Natlas own it) |
 

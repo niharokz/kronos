@@ -2,7 +2,7 @@
 
 > Complete reference for the code: every file, job, data contract and rule, and (§14) every function.
 > Share this file (plus only the files being changed) instead of the full source.
-> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-24 (v1.2.6: vault_check, new timings, fewer jobs).
+> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-25 (v1.2.7: vault_check skips .trash).
 
 ---
 
@@ -269,7 +269,7 @@ Paths relative to the vault.
 | `daily_update` | events, subscriptions, `calendar.md`, `calendar-local.md` | `inbox/daily.md` | `upcoming_days` (7) |
 | `archive_rollover` | `archive/*` | `archive/<year-1>/` | — |
 | `notes_backup` | the whole vault | `<backups>/<prefix>_YYYYMMDD_HHMMSS.tar.gz` (0600), deletes its own old archives | `prefix` (notes), `keep_days` (30), `exclude` ([]) |
-| `vault_check` | every folder (names), the files in §6.8 | outbox notice + phone inbox card when something is wrong | `exclude` ([]), `notify` ([telegram, phone]), `location_file` (data/location.md) |
+| `vault_check` | every folder (names), the files in §6.8 | outbox notice + phone inbox card when something is wrong | `exclude` ([]; kronos.yml.example: [.trash]), `notify` ([telegram, phone]), `location_file` (data/location.md) |
 | `nimo_briefing` | `inbox/daily.md` | outbox briefing | — |
 | `kshan_weather` | `logs/kshan/weather/location.md`, api.open-meteo.com | `logs/kshan/weather/weather.md` | `location_file`, `weather_file`, `hours` (6), `every` (60), `lat`/`lon`/`place` (`${KRONOS_LAT}` …), `timezone` (auto), `fail_hours` (6), `url` |
 | `kshan_events` | `logs/kshan/events.md`, `event.md`, `event.md.bck` | `event.md` (new drafts only) | `max_age_days` (30) |

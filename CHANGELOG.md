@@ -3,6 +3,12 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.2.7 - 2026-12-25
+
+- **`vault_check` skips `.trash`:** `kronos.yml.example` sets `exclude: [.trash]`, so conflict copies among deleted notes are no longer reported. The built-in default stays `[]`.
+- Removed the 1.2.6 deploy guide: relay's `./build.sh deploy kronos` replaces it.
+- `.bck/` is ignored by git and Docker; an old Compose backup file is no longer tracked.
+
 ## 1.2.6 - 2026-12-24
 
 - **New: `vault_check`** (03:58, after the backup): Syncthing conflict copies anywhere in the vault, and data files that are broken or missing. One Telegram message and one phone card with file names only; nothing found, nothing sent. Options `exclude`, `notify`, `location_file`. It only reads the vault.

@@ -25,7 +25,7 @@ folder as soon as `natlas.yml` lists `kronos`, and the phone app finds it in the
 ```yaml
 # Kronos jobs for Natlas — written only by Kronos (read-only in Natlas). …
 updated: '2026-12-24 18:40:05'   # when Kronos last wrote the file
-kronos: 1.2.6                    # Kronos version
+kronos: 1.2.7                    # Kronos version
 jobs:
   - id: calendar_sync
     …
