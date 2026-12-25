@@ -183,6 +183,13 @@ jobs:
   # State: paths.watch/<name>.yml. Common options: notify [telegram, kshan], fail_after 3, timeout_s 30.
   # Test without storing or sending: kronos run watch_<name> --dry-run
 
+  weekly_digest:
+    schedule: "15 9 * * 0"
+    title: Weekly digest
+    group: monitors
+    description: "Telegram summary of the week's failed jobs: how often, the last error, and whether they work again. Only reads the Kronos logs."
+    natlas: run
+
   watch_rewards:
     schedule: "40 9,15,21 * * *"
     skip_if_busy: true

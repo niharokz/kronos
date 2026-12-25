@@ -3,6 +3,12 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.2.9 - 2026-12-25
+
+- **New: `weekly_digest`** (Sundays 09:15): one Telegram notice with the failed runs of the last 7 days, by job: how often, the last failure and its error, and whether the job is `still failing` or `ok since`. A week without failures says so. It reads the monthly Kronos logs and changes no data file; no phone card, no options.
+- Scheduled runs, `kronos run` and real runs from Natlas count; dry runs do not. Secrets in errors are hidden as in the Natlas log. Jobs no longer in `kronos.yml` are left out and named in the job's own log.
+- A log that cannot be read, or a week without any run, fails the job with the normal alert instead of reporting "no failures".
+
 ## 1.2.8 - 2026-12-25
 
 Schedules in plain words. No job, time or setting changes.

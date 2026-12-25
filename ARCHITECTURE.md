@@ -2,13 +2,13 @@
 
 > Complete reference for the code: every file, job, data contract and rule, and (§14) every function.
 > Share this file (plus only the files being changed) instead of the full source.
-> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-25 (v1.2.8: schedules in words, short `kronos list`).
+> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-25 (v1.2.9: `weekly_digest`).
 
 ---
 
 ## 1. Context
 
-Kronos is the time-driven half of the Nimory homelab: nightly maintenance of the notes vault's data files, the agenda, the morning briefing, a backup, a check of the vault, the phone's weather and events, and a few web monitors. It replaced **Taskmaster** (Python) with a 1:1 port in Go — same job names, rules, order and log messages (see §11).
+Kronos is the time-driven half of the Nimory homelab: nightly maintenance of the notes vault's data files, the agenda, the morning briefing, a backup, a check of the vault, a weekly digest of failed jobs, the phone's weather and events, and a few web monitors. It replaced **Taskmaster** (Python) with a 1:1 port in Go — same job names, rules, order and log messages (see §11).
 
 | Project | Role | Shares with Kronos |
 |---|---|---|
@@ -26,11 +26,11 @@ Host: a small Debian box with Docker Compose. Repo: `gitlab.com/niharokz/kronos`
 
 ## 2. Modules
 
-Kronos is a small core plus four job modules and one integration. A module is one Go package that registers its own jobs in `init()`; `cmd/kronos/main.go` imports each one (`_ "…/internal/<module>"`). Modules never import each other, except `jobs → kshan` (vault_check uses its parsers).
+Kronos is a small core plus four job modules and one integration. A module is one Go package that registers its own jobs in `init()`; `cmd/kronos/main.go` imports each one (`_ "…/internal/<module>"`). Modules never import each other, except `jobs → kshan` (vault_check uses its parsers) and `jobs → natlas` (weekly_digest uses `Redact`).
 
 | Module | Package | Jobs | Data | External calls |
 |---|---|---|---|---|
-| **Vault jobs** | `internal/jobs` | `restarted`, `inbox_archive`, `event_archive`, `subscription_update`, `arthik_subscriptions`, `event_update`, `calendar_sync`, `daily_update`, `archive_rollover`, `vault_check`, `nimo_briefing` | `data/`, `inbox/`, `archive/` | Google Calendar API only |
+| **Vault jobs** | `internal/jobs` | `restarted`, `inbox_archive`, `event_archive`, `subscription_update`, `arthik_subscriptions`, `event_update`, `calendar_sync`, `daily_update`, `archive_rollover`, `vault_check`, `nimo_briefing`, `weekly_digest` | `data/`, `inbox/`, `archive/`; reads `logs/kronos/` | Google Calendar API only |
 | **Backup** | `internal/backup` | `notes_backup` | reads the vault, writes `/data/backups` (`.env KRONOS_BACKUP`) | none |
 | **Kshan** | `internal/kshan` | `kshan_weather`, `kshan_events` | `logs/kshan/weather/`, `logs/kshan/events.md` → `data/event.md` | api.open-meteo.com |
 | **Monitors** | `internal/watch` | `watch_rewards`, `watch_gold`, `watch_domains` | `logs/watch` | the watched sites |
@@ -117,8 +117,9 @@ internal/jobs/               module "vault jobs" — one file per job (+ its _te
   archive_rollover.go        archive files → archive/<year-1>/ (1 Jan)
   nimo_briefing.go           daily.md → outbox briefing
   vault_check.go             conflict copies, broken or missing data files → notice + phone card (§6.8)
+  weekly_digest.go           failed runs of the last 7 days, from the monthly logs → notice (§6.13)
   jobs_test.go               shared test helpers (TestMain fixes the zone; testCtx, put, eventByID)
-  registry_test.go           registered jobs (all modules) == jobs in kronos.yml.example; the 17 jobs, their schedules and groups
+  registry_test.go           registered jobs (all modules) == jobs in kronos.yml.example; the 18 jobs, their schedules and groups
 
 internal/backup/             module "backup" (§6.11): doc.go, backup.go (notes_backup), backup_test.go
 
@@ -225,6 +226,7 @@ Every path is also exported to command jobs as `KRONOS_<KEY>`.
 | `notes_backup` — Notes backup | nightly | 03:55 | Whole vault → `notes_YYYYMMDD_HHMMSS.tar.gz`, read back before kept | **deletes** archives > 30 days (after a good backup) | run |
 | `vault_check` — Vault check | nightly | 03:58 | Conflict copies, broken or missing data files → one notice + one phone card, names only | outbox, phone inbox (no vault data) | run |
 | `nimo_briefing` — Morning briefing | morning | 05:40 | Agenda → Omnimo briefing on Telegram | outbox | run |
+| `weekly_digest` — Weekly digest | monitors | Sunday 09:15 | Failed runs of the last 7 days, by job → one notice | outbox (no vault data) | run |
 | `watch_rewards` — Microsoft Rewards | monitors | 09:40, 15:40, 21:40 | New items / points changes in the public Rewards (India) catalog | `logs/watch`, outbox | run |
 | `watch_gold` — Gold rate | monitors | 11:15 | Gold rate per gram for `KRONOS_CITY` | `logs/watch`, outbox, phone inbox | run |
 | `watch_domains` — Domain prices | monitors | Monday 11:35 | Cheapest registrar per TLD (transfer + 1st renewal) | `logs/watch`, outbox, phone inbox | run |
@@ -249,6 +251,7 @@ One worker runs jobs one at a time, so overlaps only queue; the plan keeps every
 | 03:55 | `notes_backup` | after every vault job |
 | 03:58 | `vault_check` | after the backup (same queue, so never beside it) |
 | 05:40 | `nimo_briefing` | after daily_update |
+| Sunday 09:15 | `weekly_digest` | after the night's jobs, before the monitors |
 | 09:40, 15:40, 21:40 | `watch_rewards` (skip if busy) | three looks a day are enough |
 | 11:15 | `watch_gold` | after the day's rate is published |
 | Monday 11:35 | `watch_domains` | |
@@ -271,6 +274,7 @@ Paths relative to the vault.
 | `notes_backup` | the whole vault | `<backups>/<prefix>_YYYYMMDD_HHMMSS.tar.gz` (0600), deletes its own old archives | `prefix` (notes), `keep_days` (30), `exclude` ([]) |
 | `vault_check` | every folder (names), the files in §6.8 | outbox notice + phone inbox card when something is wrong | `exclude` ([]; kronos.yml.example: [.trash]), `notify` ([telegram, phone]), `location_file` (data/location.md) |
 | `nimo_briefing` | `inbox/daily.md` | outbox briefing | — |
+| `weekly_digest` | `logs/kronos/kronos_YYYYMM.log` (one or two months) | outbox notice | — |
 | `kshan_weather` | `logs/kshan/weather/location.md`, api.open-meteo.com | `logs/kshan/weather/weather.md` | `location_file`, `weather_file`, `hours` (6), `every` (60), `lat`/`lon`/`place` (`${KRONOS_LAT}` …), `timezone` (auto), `fail_hours` (6), `url` |
 | `kshan_events` | `logs/kshan/events.md`, `event.md`, `event.md.bck` | `event.md` (new drafts only) | `max_age_days` (30) |
 | `watch_rewards` | rewards.bing.com/redeem/in (+ /shop, /donate, /win) | `logs/watch/rewards.yml`, outbox on change | `market`, `pages`, `notify_price` (true), `notify_removed` (false), `notify` ([telegram]) |
@@ -458,6 +462,17 @@ The Natlas "Kronos" tab: every job with its schedule, last result and log, and R
 - **Redaction** (`Redact`): bearer tokens, `*_token` / `client_secret` / `password` / `api_key` / `secret` / `token` / `authorization` values, `key=`/`token=`/`sig=`/`code=` query values, 32+ character key-like strings → `«redacted»`.
 - **Checks:** `kronos check` runs `ValidatePlugin` on the embedded plugin.yml (view `jobs`, file `kronos/runs.md`, a `jobs:` block with list jobs / runs runs, Natlas's default role names and `request: {status: queued, source: natlas}`; collections `jobs` (read-only, `kronos/jobs.md`) and `runs` (writable, `id_from: job`, no defaults but status), only contract fields, no actions) and parses jobs.md/runs.md. The plugin was also loaded with Natlas 1.0.4's own config loader and store when it was built. `kronos natlas-plugin` prints plugin.yml.
 
+### 6.13 Weekly digest (`internal/jobs/weekly_digest.go`)
+
+**`weekly_digest`** — Sundays 09:15; covers the 7 days before `c.Now`. It reads `paths.logs/kronos_YYYYMM.log` because state.json holds only each job's last run.
+
+1. **Files:** the month of the first day and, if different, of today, by exact name (so Syncthing conflict copies are never read), joined into one text: a run may cross midnight at a month end. One that is missing or unreadable → error.
+2. **Runs:** a `START` line opens a run of its job. `FAIL` marks it failed (the last one gives the error; a further error keeps it one run); `OK` "Completed" ends it well. A `FAIL` without an open run or ending in "– job skipped" (a load error) is not a run. A run without an end (the digest itself, or one cut off by a restart) is not counted. Dry runs never reach the log file. A run belongs to the week by its start.
+3. **Jobs:** names not in kronos.yml are left out and logged (`Left out, no longer in kronos.yml: …`). No finished run of any present job in the week → error, never "no failures".
+4. **Message:** one notice, no phone card. Still failing (the latest run of the week failed) first, then the latest failure. Error line: `natlas.Redact`, then cut at 120 characters, in that order, so no part of a secret is left.
+
+Monitors and `kshan_weather` return an error once per outage (`fail_after`, `fail_hours`); their later failed checks are `WARN` + "Completed", so the digest shows `ok since` for them.
+
 ## 7. Configuration rules
 
 - `kronos.yml` (gitignored) = `kronos.yml.example` + your options. Container paths only; relative paths are under `paths.vault`; host folders come from `.env` mounts.
@@ -496,7 +511,7 @@ Remove a job: delete its files and its example/kronos.yml entries; a job-only pa
 `go test ./...` (also in `docker build` and CI; `go test -race ./...` passes):
 
 - **core:** dates, store (error messages, round-trip order, PyStr/PyFloat/escape, UniquePath, PyYAML-safe Text/Lines), outbox, config (defaults, unknown keys, `${KRONOS_*}`, relative paths, natlas block, job modes), scheduler (outcomes, command env/exit/stderr/timeout, bad jobs alerted, catch-up order, Prev, watch debounce and put-off, own writes, one job at a time, skip_if_busy, run_at_start, Submit + hooks + dry-run rules, Tail), CLI test flags.
-- **jobs:** anchor drift, legacy normalisation, broken file never overwritten, dry run writes nothing, subscription event idempotency, calendar sync (fake Google), agenda from calendar.md and calendar-local.md, partial agenda, arthik drafts, briefing, restarted (reboot or not), vault_check (every problem kind, exclude, notify, dry run, names only, no vault file changes), registry = kronos.yml.example, the 17-job schedule.
+- **jobs:** anchor drift, legacy normalisation, broken file never overwritten, dry run writes nothing, subscription event idempotency, calendar sync (fake Google), agenda from calendar.md and calendar-local.md, partial agenda, arthik drafts, briefing, restarted (reboot or not), vault_check (every problem kind, exclude, notify, dry run, names only, no vault file changes), weekly_digest (both messages, month end, one count per run, old and removed jobs, cut and redaction, missing data, dry run, logs written by the real scheduler), registry = kronos.yml.example, the 18-job schedule.
 - **backup:** real archive, retention, dry run, folders, unreadable file fails (needs a non-root user), helpers.
 - **natlas:** contract round trip (Kronos fields filled, unknown keys/records/comments kept, log redacted), every refusal and expiry, busy and queue limits, nightly hold, parse failure never wipes (one alert), result re-applied after a stale overwrite (no second run), trimming to the monthly log, Syncthing conflict merge, restart recovery, jobs.md written only on change, Human, Redact, shipped plugin.yml = contract.
 - **kshan, watch:** as before (§6.9–6.10); weather without any location skips; gold needs a city.
@@ -516,7 +531,7 @@ Remove a job: delete its files and its example/kronos.yml entries; a job-only pa
 | Alerts | "Exited with code 1" | the real error message |
 | Schedule | 01:10–03:10 | 02:15–03:58 + 05:40 briefing (§6.1) |
 | YAML | PyYAML re-quoted, dropped comments | quoting/comments kept; content identical |
-| New | — | `@manual`, `watch:`, `command:`, `options:`, `skip_if_busy`, `run_at_start`, `--dry-run`, `list/next/health/notify`, monitors, vault_check |
+| New | — | `@manual`, `watch:`, `command:`, `options:`, `skip_if_busy`, `run_at_start`, `--dry-run`, `list/next/health/notify`, monitors, vault_check, weekly_digest |
 
 Parity check (2026-10-05): an edge-case fixture set run through every Python task and Go job — all 16 outputs matched (YAML content and order, `daily.md`, `note.md`, health-site files byte for byte, inbox/archive layout, outbox messages).
 
@@ -776,6 +791,18 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `anyEnabled` — reports whether one of these jobs is in kronos.yml and switched on.
 - `problemText` — lists the file names by heading; names beyond maxNames are only counted.
 - `reportProblems` — sends one message per channel; one failing channel does not stop the other.
+
+#### `internal/jobs/weekly_digest.go`
+
+- `init` — registers the job
+- `weeklyDigest`
+- `readLogs` — joins the monthly logs from one time to another; every one of them must be readable.
+- `parseRuns` — finds every run in the log text, by job name, oldest first.
+- `finishedBetween` — keeps the finished runs that started between two times.
+- `failuresOf` — sums up one job's runs (oldest first, at least one).
+- `digestText` — is the one-line summary and the message below its heading.
+- `shortError` — hides secrets like the Natlas log does, then cuts (a cut secret would not be recognised).
+- `plural` — is "1 job", "2 jobs".
 
 #### `internal/kshan/events.go`
 

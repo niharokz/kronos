@@ -120,6 +120,9 @@ func TestListExample(t *testing.T) {
 			t.Errorf("%d characters: %s", n, l)
 		}
 	}
+	if when := jobs["weekly_digest"][4]; when != "Sun 09:15" {
+		t.Errorf("weekly_digest: WHEN %q", when)
+	}
 	for _, j := range cfg.Jobs {
 		if when := jobs[j.Name][4]; strings.ContainsAny(when, "*@") || strings.HasPrefix(when, j.Schedule) {
 			t.Errorf("%s: WHEN is raw cron: %q", j.Name, when)

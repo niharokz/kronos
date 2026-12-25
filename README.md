@@ -17,6 +17,7 @@ A small, modular **job scheduler** for a self-hosted homelab — one static Go b
 - [Included jobs](#included-jobs)
 - [Data files](#data-files)
 - [Vault check](#vault-check)
+- [Weekly digest](#weekly-digest)
 - [Kshan — the phone's widgets](#kshan--the-phones-widgets)
 - [Natlas — the Kronos tab](#natlas--the-kronos-tab)
 - [Monitors — watch_*](#monitors--watch_)
@@ -74,6 +75,7 @@ Listed in the order they run. "Natlas" is what the Natlas tab may start: **run**
 | `notes_backup` | daily 03:55 | The whole vault → one `notes_YYYYMMDD_HHMMSS.tar.gz` in the backups folder (`.env KRONOS_BACKUP`), read back and checked before it is kept; archives older than 30 days are deleted after a good backup. | run |
 | `vault_check` | daily 03:58, after the backup | Looks for Syncthing conflict copies and for data files that are broken or missing; tells you their names (see [Vault check](#vault-check)). Only reads the vault. | run |
 | `nimo_briefing` | daily 05:40 | Sends the agenda as a *briefing* — the bot posts it and adds an AI commentary. | run |
+| `weekly_digest` | Sunday 09:15 | One Telegram message about the week's failed runs, by job (see [Weekly digest](#weekly-digest)). Only reads the Kronos logs. | run |
 | `watch_rewards` | 09:40, 15:40, 21:40 | Monitor: new items and points changes in the public Microsoft Rewards (India) catalog. | run |
 | `watch_gold` | daily 11:15 | Monitor: gold rate per gram for your city (`.env KRONOS_CITY`, default 22K). | run |
 | `watch_domains` | Monday 11:35 | Monitor: cheapest registrar per TLD (default `.ar`, transfer + 1st renewal). | run |
@@ -192,6 +194,32 @@ Problems give one Telegram message and one card in the phone's inbox, with file 
 | `location_file` | `data/location.md` | the saved-places file (Kshan and Natlas own it) |
 
 Try: `docker exec kronos kronos run vault_check --dry-run`.
+
+---
+
+## Weekly digest
+
+Every failure sends its own alert. `weekly_digest` adds the overview on Sundays at 09:15: one Telegram message for the 7 days before it runs.
+
+```
+Kronos week, 20 Dec to 27 Dec
+3 failed runs in 2 jobs
+
+Gold rate: failed 1 time, last Sat 26 Dec 11:15, still failing
+  no gold rate found on any source
+Google Calendar sync: failed 2 times, last Thu 24 Dec 03:15, ok since
+  token refresh failed
+```
+
+Without failures the second line is `Jobs: no failures`.
+
+- **`still failing`**: the job's latest run failed. Those jobs come first, then the most recent failure.
+- **The error** is the first line of the last one, up to 120 characters, with secrets hidden as in the Natlas log.
+- **What counts:** runs marked `FAIL` in the monthly logs, each once: scheduled ones, `kronos run` and real runs from Natlas. Dry runs do not count, nor does a run cut off by a restart. Jobs no longer in `kronos.yml` are left out; the job's own log names them.
+- **Checks that only warn are not failed runs.** A monitor fails once, at `fail_after` failed checks in a row, and `kshan_weather` once after `fail_hours`; their later checks only warn until the source works again, so the digest can say `ok since` while the source is still down.
+- **Missing data is not good news:** if a log cannot be read, or shows no run in the 7 days, the job fails and alerts.
+
+It changes no data file and has no options. Try: `docker exec kronos kronos run weekly_digest --dry-run`.
 
 ---
 
