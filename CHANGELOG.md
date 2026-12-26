@@ -3,6 +3,13 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.3.1 - 2026-12-26
+
+Every version now gets a release page on GitLab and GitHub, and the README starts with a quick start. The jobs are unchanged.
+
+- **New:** a version's tag makes its release page, from its section in this file (`.gitlab-ci.yml`, `.github/workflows/release.yml`).
+- **README:** what Kronos is in one sentence, a quick start, and the new logo.
+
 ## 1.3.0 - 2026-12-26
 
 Kronos no longer fetches the weather: the phone does it itself. Install Kshan 0.0.10 first, or its weather stands still.

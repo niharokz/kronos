@@ -2,7 +2,7 @@
 
 > Complete reference for the code: every file, job, data contract and rule, and (§14) every function.
 > Share this file (plus only the files being changed) instead of the full source.
-> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-26 (v1.3.0: no weather job).
+> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-26 (v1.3.1: release pages).
 
 ---
 
@@ -58,6 +58,7 @@ README.md                    public user guide
 ARCHITECTURE.md              this file
 config/.gitkeep              ./config is mounted at /app/config (token.json, credentials.json — gitignored)
 scripts/disk_check.sh.example  example script job (command:)
+.gitlab-ci.yml, .github/     the release page of a tag
 tools/check-public.sh        fails on tracked secrets/config, host paths, keys, tokens, words in .public-deny
 
 integrations/natlas/
@@ -159,7 +160,7 @@ Dependencies: `gopkg.in/yaml.v3` (via its GitHub mirror — `replace` in go.mod)
 
 Rebuild after code changes (`docker compose up -d --build`); **restart after `kronos.yml` changes** (`docker compose restart kronos`); nothing for a new script. `.env` changes need `docker compose up -d`. Before a restart: `docker exec kronos kronos check`.
 
-Nothing runs on GitLab. The checks before a version goes live (relay-check, on the maintainer's server): `gofmt -l` empty, `go mod verify`, `go vet`, `go test`, a CHANGELOG section for `VERSION`, `tools/check-public.sh`, build. Config parsing rejects unknown keys at the top level, under `settings:`, under `natlas:` and inside a job (`paths:` and `options:` stay free-form).
+A push starts nothing on GitLab or GitHub; the tag `v<VERSION>`, set after a version is live, makes the release page on both from its CHANGELOG section (`.gitlab-ci.yml`, `.github/workflows/release.yml`). The checks before a version goes live (relay-check, on the maintainer's server): `gofmt -l` empty, `go mod verify`, `go vet`, `go test`, a CHANGELOG section for `VERSION`, `tools/check-public.sh`, build. Config parsing rejects unknown keys at the top level, under `settings:`, under `natlas:` and inside a job (`paths:` and `options:` stay free-form).
 
 ### Default paths (`config.defaultPaths`; kronos.yml `paths:` overrides; relative = under `vault`)
 

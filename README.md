@@ -1,6 +1,8 @@
 # Kronos
 
-A small, modular **job scheduler** for a self-hosted homelab — one static Go binary in one container.
+<img src="assets/logo.svg" width="96" align="right" alt="Kronos logo: an hourglass">
+
+**A small job scheduler for a homelab.** One file per job, one static Go binary, one container.
 
 - **One file per job.** A job is a Go function that registers itself; switch it on with one entry in `kronos.yml`.
 - **Or just a script.** Any job can run a command instead; drop a script into `scripts/` and restart — no rebuild.
@@ -9,14 +11,28 @@ A small, modular **job scheduler** for a self-hosted homelab — one static Go b
 - **Safe by default.** Atomic writes, refusing to save empty lists, catch-up after downtime, timeouts, failure alerts, and `--dry-run` for every job.
 - **A tab in Natlas.** Every job, its last result and log, and Run / Dry run buttons — through two shared files, no API and no port (see [Natlas](#natlas--the-kronos-tab)).
 
+## Quick start
+
+```bash
+git clone https://gitlab.com/niharokz/kronos.git && cd kronos
+cp kronos.yml.example kronos.yml        # which jobs run, and when
+cp .env.example .env                    # host folders, user, time zone: fill them in
+docker compose up -d --build
+docker exec kronos kronos check         # says what is still missing
+```
+
+Every setting, Telegram and Google Calendar: [Setup](#setup).
+
 ---
 
 ## Contents
 
+- [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Included jobs](#included-jobs)
 - [Data files](#data-files)
 - [Vault check](#vault-check)
+- [Server backup](#server-backup)
 - [Weekly digest](#weekly-digest)
 - [Kshan — the phone's widgets](#kshan--the-phones-widgets)
 - [Natlas — the Kronos tab](#natlas--the-kronos-tab)
@@ -28,6 +44,7 @@ A small, modular **job scheduler** for a self-hosted homelab — one static Go b
 - [Logging and alerts](#logging-and-alerts)
 - [Design conventions](#design-conventions)
 - [Project layout](#project-layout)
+- [License](#license)
 
 ---
 
