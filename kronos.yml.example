@@ -77,14 +77,14 @@ jobs:
 # Jobs are listed in the order they run: start, the day's jobs by time, then the hourly lanes.
 # Kronos runs one job at a time; when two are due in the same minute the one listed first
 # goes first. No two jobs share a minute.
-#   start   restarted (notice only after a host reboot) (+ kshan_weather, run_at_start)
+#   start   restarted (notice only after a host reboot)
 #   02:15 inbox_archive     02:25 event_archive
 #   02:35 subscription_update → 02:45 arthik_subscriptions → 02:55 event_update
 #   03:15 calendar_sync (+ 13:15)  03:35 daily_update           03:45 archive_rollover (1 Jan)
 #   03:55 notes_backup → 03:58 vault_check (waits for the backup)     04:01 server_backup
 #   05:40 nimo_briefing
 #   11:15 watch_gold        Mon 11:35 watch_domains      09:40 / 15:40 / 21:40 watch_rewards
-#   hourly lanes: :17 kshan_events (+ on change), :20 kshan_weather (05:20–23:20, + on change)
+#   hourly lane: :17 kshan_events (+ on change)
 
   # ── At start ──
 
@@ -255,24 +255,6 @@ jobs:
     group: phone
     description: "Event drafts typed on the phone (e dentist fri 5pm) become events in event.md."
     options: { max_age_days: 30 }
-
-  kshan_weather:
-    schedule: "20 5-23 * * *"
-    run_at_start: true
-    watch: [logs/kshan/weather/location.md]
-    catch_up: false
-    timeout: 120
-    title: Phone weather
-    group: phone
-    description: "Weather for the phone's location from open-meteo into weather.md for Kshan's Clock widget."
-    options:
-      hours: 6
-      every: 60
-      timezone: auto
-      fail_hours: 6
-      lat: ${KRONOS_LAT}
-      lon: ${KRONOS_LON}
-      place: "${KRONOS_PLACE}"
 
   # ── Example script job (no rebuild needed; see scripts/disk_check.sh.example) ──
   # disk_check:

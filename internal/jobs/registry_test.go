@@ -36,7 +36,7 @@ func TestExampleConfigMatchesRegisteredJobs(t *testing.T) {
 	}
 }
 
-// The default configuration is exactly these 19 jobs, in run order (Natlas hold unchanged).
+// The default configuration is exactly these 18 jobs, in run order (Natlas hold unchanged).
 func TestDefaultSchedule(t *testing.T) {
 	raw, err := os.ReadFile("../../kronos.yml.example")
 	if err != nil {
@@ -65,7 +65,6 @@ func TestDefaultSchedule(t *testing.T) {
 		"watch_gold|15 11 * * *|monitors",
 		"watch_domains|35 11 * * 1|monitors",
 		"kshan_events|17 * * * *|phone|watch /data/notes/logs/kshan/events.md",
-		"kshan_weather|20 5-23 * * *|phone|at start|watch /data/notes/logs/kshan/weather/location.md",
 	}
 	var got []string
 	for _, j := range cfg.Jobs {
@@ -81,7 +80,7 @@ func TestDefaultSchedule(t *testing.T) {
 		}
 		got = append(got, s)
 	}
-	if len(got) != 19 || strings.Join(got, "\n") != strings.Join(want, "\n") {
+	if len(got) != 18 || strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("%d jobs:\n%s\nwant:\n%s", len(got), strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if j, _ := cfg.Job("vault_check"); cfg.NatlasMode(j) != config.NatlasRun {

@@ -10,9 +10,6 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:                                  # only these reach the container
       TZ: ${TZ:-UTC}
-      KRONOS_LAT: ${KRONOS_LAT:-}                 # kshan_weather fallback place (kronos.yml ${KRONOS_LAT})
-      KRONOS_LON: ${KRONOS_LON:-}
-      KRONOS_PLACE: ${KRONOS_PLACE:-}
       KRONOS_BACKUP_PASSWORD: ${KRONOS_BACKUP_PASSWORD}   # locks the server_backup archives
       KRONOS_CITY: ${KRONOS_CITY:-}               # watch_gold city
     volumes:

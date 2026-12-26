@@ -53,6 +53,9 @@ func check(cfg *config.Config, out io.Writer) int {
 			say("FAIL", "%s: no Go job of that name and no command:", j.Name)
 		}
 	}
+	for _, n := range cfg.Retired {
+		say("info", "%s: no longer in Kronos, ignored (%s) – its block in %s can go", n, config.RetiredWhy(n), filepath.Base(cfg.File))
+	}
 	for _, n := range job.Names() {
 		if !inConfig[n] {
 			say("info", "%s: built in, not in kronos.yml (not scheduled)", n)
@@ -99,9 +102,6 @@ func check(cfg *config.Config, out io.Writer) int {
 	}
 	if j, ok := cfg.Job("watch_gold"); ok && j.IsEnabled() && strings.TrimSpace(j.String("city", "")) == "" {
 		say("warn", "watch_gold: no city – set KRONOS_CITY in .env")
-	}
-	if j, ok := cfg.Job("kshan_weather"); ok && j.IsEnabled() && strings.TrimSpace(j.String("lat", "")) == "" {
-		say("info", "kshan_weather: no fallback place (KRONOS_LAT/LON empty) – waits for Kshan's location.md")
 	}
 
 	if probs := natlas.ValidatePlugin(plugin.PluginYML); len(probs) > 0 {

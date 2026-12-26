@@ -48,7 +48,7 @@ func TestList(t *testing.T) {
 jobs:
   notes_backup: {schedule: "55 3 * * *", description: "Back up the vault."}
   watch_domains: {schedule: "35 11 * * 1", description: "Domains.", enabled: false}
-  kshan_weather: {schedule: "20 5-23 * * *", description: "Weather.", run_at_start: true, watch: [a.md]}
+  kshan_events: {schedule: "20 5-23 * * *", description: "Events.", run_at_start: true, watch: [a.md]}
   broken: {schedule: "0 9 * *", description: "Bad cron.", command: ["true"]}
   nobody: {schedule: "@manual", description: "Not registered."}
 `), "test")
@@ -66,7 +66,7 @@ jobs:
 		"JOB":           {"JOB", "STATUS", "LAST RUN", "NEXT", "WHEN", "CRON", "DESCRIPTION"},
 		"notes_backup":  {"notes_backup", "ok", "25 Dec 03:55", "", "daily 03:55", "55 3 * * *", "Back up the vault."},
 		"watch_domains": {"watch_domains", "FAIL", "21 Dec 11:35", "disabled", "Mon 11:35", "35 11 * * 1", "Domains."},
-		"kshan_weather": {"kshan_weather", "-", "-", "", "hourly at :20, 05:20–23:20, at start, on change", "20 5-23 * * *", "Weather."},
+		"kshan_events":  {"kshan_events", "-", "-", "", "hourly at :20, 05:20–23:20, at start, on change", "20 5-23 * * *", "Events."},
 		"broken":        {"broken", "-", "-", "INVALID", "0 9 * *", "0 9 * *", "Bad cron."},
 		"nobody":        {"nobody", "NO JOB", "-", "-", "on request", "@manual", "Not registered."},
 	}

@@ -32,7 +32,6 @@ var goodVault = map[string]string{
 	"data/bookmark.md":                   "bookmarks:\n- title: Example\n  url: https://example.com\n",
 	"data/kronos/runs.md":                "type: kronos-runs\nruns: []\n",
 	"logs/kshan/events.md":               "drafts:\n- text: dentist fri 5pm\n  created: '2026-12-23 19:30:00'\n",
-	"logs/kshan/weather/location.md":     "lat: 10.5\nlon: 20.25\nplace: Sample Town\n",
 	"notes/my note.md":                   "# Free text: [anything goes\n",
 	"notes/about sync-conflict rules.md": "not a conflict copy\n",
 }
@@ -125,16 +124,15 @@ func TestVaultCheckProblems(t *testing.T) {
 			"notes/deep/plan.sync-conflict-20261223-101500-ABCDEFG.md": secret,
 			"data/event.sync-conflict-20261223-101500-ABCDEFG.md":      secret,
 		}, []string{"notes/deep/plan.sync-conflict-20261223-101500-ABCDEFG.md", "data/event.sync-conflict-20261223-101500-ABCDEFG.md"}},
-		"broken event.md":       {map[string]string{"data/event.md": "events: [" + secret + "\n"}, []string{"data/event.md"}},
-		"events not a list":     {map[string]string{"data/event.md": "events: " + secret + "\n"}, []string{"data/event.md"}},
-		"broken subscription":   {map[string]string{"data/subscription.md": secret + ": 1\n"}, []string{"data/subscription.md"}},
-		"broken calendar":       {map[string]string{"data/calendar.md": "events:\n- " + secret + "\n"}, []string{"data/calendar.md"}},
-		"broken own calendar":   {map[string]string{"data/calendar-local.md": "- " + secret + "\n"}, []string{"data/calendar-local.md"}},
-		"broken places":         {map[string]string{"data/location.md": "locations: {" + secret + "\n"}, []string{"data/location.md"}},
-		"broken bookmarks":      {map[string]string{"data/bookmark.md": "a: b: " + secret + "\n"}, []string{"data/bookmark.md"}},
-		"broken runs":           {map[string]string{"data/kronos/runs.md": "runs: " + secret + "\n"}, []string{"data/kronos/runs.md"}},
-		"broken drafts":         {map[string]string{"logs/kshan/events.md": "drafts: " + secret + "\n"}, []string{"logs/kshan/events.md"}},
-		"broken phone location": {map[string]string{"logs/kshan/weather/location.md": "lat: " + secret + "\n"}, []string{"logs/kshan/weather/location.md"}},
+		"broken event.md":     {map[string]string{"data/event.md": "events: [" + secret + "\n"}, []string{"data/event.md"}},
+		"events not a list":   {map[string]string{"data/event.md": "events: " + secret + "\n"}, []string{"data/event.md"}},
+		"broken subscription": {map[string]string{"data/subscription.md": secret + ": 1\n"}, []string{"data/subscription.md"}},
+		"broken calendar":     {map[string]string{"data/calendar.md": "events:\n- " + secret + "\n"}, []string{"data/calendar.md"}},
+		"broken own calendar": {map[string]string{"data/calendar-local.md": "- " + secret + "\n"}, []string{"data/calendar-local.md"}},
+		"broken places":       {map[string]string{"data/location.md": "locations: {" + secret + "\n"}, []string{"data/location.md"}},
+		"broken bookmarks":    {map[string]string{"data/bookmark.md": "a: b: " + secret + "\n"}, []string{"data/bookmark.md"}},
+		"broken runs":         {map[string]string{"data/kronos/runs.md": "runs: " + secret + "\n"}, []string{"data/kronos/runs.md"}},
+		"broken drafts":       {map[string]string{"logs/kshan/events.md": "drafts: " + secret + "\n"}, []string{"logs/kshan/events.md"}},
 		"missing": {map[string]string{"data/event.md": "", "data/subscription.md": ""},
 			[]string{"data/event.md", "data/subscription.md"}},
 	} {
@@ -185,7 +183,7 @@ func TestVaultCheckNothingWrong(t *testing.T) {
 	for name, edits := range map[string]map[string]string{
 		"all there": nil,
 		"optional files missing": {"data/calendar-local.md": "", "data/location.md": "", "data/bookmark.md": "",
-			"data/kronos/runs.md": "", "logs/kshan/events.md": "", "logs/kshan/weather/location.md": ""},
+			"data/kronos/runs.md": "", "logs/kshan/events.md": ""},
 	} {
 		c, vault, out := vaultCtx(t, edits, nil, false)
 		before := snapshot(t, vault)

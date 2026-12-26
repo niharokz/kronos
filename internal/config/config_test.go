@@ -157,3 +157,21 @@ func TestNatlasBlock(t *testing.T) {
 		t.Errorf("ParseHold: %d %d %v", s, e, err)
 	}
 }
+
+// A job that Kronos no longer has is left out, not an error; the same name with a command: is a script job.
+func TestRetiredJob(t *testing.T) {
+	cfg, err := Parse([]byte(`jobs:
+  kshan_weather: {schedule: "20 5-23 * * *", run_at_start: true, options: {lat: "${KRONOS_LAT}"}}
+  kshan_events: {schedule: "17 * * * *"}
+`), "test.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Jobs) != 1 || cfg.Jobs[0].Name != "kshan_events" || len(cfg.Retired) != 1 || RetiredWhy(cfg.Retired[0]) == "" {
+		t.Errorf("jobs %v, retired %v", cfg.Jobs, cfg.Retired)
+	}
+	cfg, err = Parse([]byte("jobs:\n  kshan_weather: {schedule: \"@manual\", command: [\"true\"]}\n"), "test.yml")
+	if err != nil || len(cfg.Jobs) != 1 || len(cfg.Retired) != 0 {
+		t.Errorf("own script: %v, %v", cfg, err)
+	}
+}

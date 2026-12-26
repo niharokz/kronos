@@ -50,7 +50,7 @@ Any job can also have `watch: [files]`: it then runs again ~10–20 s after one 
 - A job's next run is computed from when it **finished**, so a long run skips a slot instead of piling up.
 - **Catch-up:** if the host was off when a job was due, Kronos runs the missed slot once when it starts (within `catch_up_hours`, default 48), in slot order. Opt out per job with `catch_up: false`.
 - **Skip if busy:** a cron job with `skip_if_busy: true` skips its slot (instead of waiting) when another job is running or queued. Its next run is the next slot.
-- **Run at start:** a cron job with `run_at_start: true` also runs once each time Kronos starts (e.g. `kshan_weather`, so the phone has fresh weather after a restart).
+- **Run at start:** a cron job with `run_at_start: true` also runs once each time Kronos starts (off for every default job).
 - Every run has a **timeout** (default 15 min). Go jobs are abandoned, command jobs are killed.
 - A failing run (error, panic, timeout, non-zero exit) is logged as `FAIL` and sent as a Telegram **alert**.
 - On stop, the running job finishes first (compose gives it `stop_grace_period`), then daemons are stopped.
@@ -81,9 +81,8 @@ Listed in the order they run. "Natlas" is what the Natlas tab may start: **run**
 | `watch_gold` | daily 11:15 | Monitor: gold rate per gram for your city (`.env KRONOS_CITY`, default 22K). | run |
 | `watch_domains` | Monday 11:35 | Monitor: cheapest registrar per TLD (default `.ar`, transfer + 1st renewal). | run |
 | `kshan_events` | when the phone's `events.md` changes, and hourly at :17 as a backup | Kshan: event drafts typed on the phone (`e dentist fri 5pm`) become events in `event.md`. | run |
-| `kshan_weather` | hourly at :20 from 05:20 to 23:20, at start, and when the phone's location changes | Kshan: weather for the phone's location from open-meteo into `logs/kshan/weather/weather.md` for the Clock widget. | run |
 
-The defaults are spread so that **no two jobs share a minute**: lanes at :17 (`kshan_events`) and :20 (`kshan_weather`), and the nightly jobs 10 minutes apart in dependency order (subscriptions before Arthik drafts and events, everything before the agenda, the backup after the vault jobs, the vault check after the backup, the agenda before the briefing). `kronos.yml.example` lists the jobs in the order they run — start, the day's jobs by time, then the hourly lanes — with each job's `title`, `group`, `description`, Natlas mode and every option default.
+The defaults are spread so that **no two jobs share a minute**: `kshan_events` hourly at :17, and the nightly jobs 10 minutes apart in dependency order (subscriptions before Arthik drafts and events, everything before the agenda, the backup after the vault jobs, the vault check after the backup, the agenda before the briefing). `kronos.yml.example` lists the jobs in the order they run — start, the day's jobs by time, then the hourly lane — with each job's `title`, `group`, `description`, Natlas mode and every option default.
 
 `kronos jobs` lists the built-in jobs; options per job are documented at the top of its file (`internal/jobs/`, `internal/backup/`, `internal/kshan/`, `internal/watch/`).
 
@@ -183,7 +182,7 @@ Read by `daily_update` with the same rules as `calendar.md` (`end` for multi-day
 `vault_check` runs every night at 03:58, behind `notes_backup` in the queue, and looks for:
 
 - **Syncthing conflict copies** (`*.sync-conflict-*`) anywhere in the vault.
-- **Files that cannot be read or parsed:** `event.md`, `subscription.md`, `calendar.md`, `calendar-local.md`, `location.md`, `bookmark.md`, `data/kronos/runs.md`, and Kshan's `events.md` and `weather/location.md`. Each is read by the parser its job uses; `location.md` and `bookmark.md` only need to be valid YAML.
+- **Files that cannot be read or parsed:** `event.md`, `subscription.md`, `calendar.md`, `calendar-local.md`, `location.md`, `bookmark.md`, `data/kronos/runs.md`, and Kshan's `events.md`. Each is read by the parser its job uses; `location.md` and `bookmark.md` only need to be valid YAML.
 - **Missing files** that a switched-on job needs: `event.md`, `subscription.md`, and `calendar.md` while `calendar_sync` is on.
 
 Problems give one Telegram message and one card in the phone's inbox, with file names only. Nothing found, nothing sent. The job never changes, moves or deletes a vault file.
@@ -238,7 +237,7 @@ Without failures the second line is `Jobs: no failures`.
 - **`still failing`**: the job's latest run failed. Those jobs come first, then the most recent failure.
 - **The error** is the first line of the last one, up to 120 characters, with secrets hidden as in the Natlas log.
 - **What counts:** runs marked `FAIL` in the monthly logs, each once: scheduled ones, `kronos run` and real runs from Natlas. Dry runs do not count, nor does a run cut off by a restart. Jobs no longer in `kronos.yml` are left out; the job's own log names them.
-- **Checks that only warn are not failed runs.** A monitor fails once, at `fail_after` failed checks in a row, and `kshan_weather` once after `fail_hours`; their later checks only warn until the source works again, so the digest can say `ok since` while the source is still down.
+- **Checks that only warn are not failed runs.** A monitor fails once, at `fail_after` failed checks in a row; its later checks only warn until the source works again, so the digest can say `ok since` while the source is still down.
 - **Missing data is not good news:** if a log cannot be read, or shows no run in the 7 days, the job fails and alerts.
 
 It changes no data file and has no options. Try: `docker exec kronos kronos run weekly_digest --dry-run`.
@@ -251,14 +250,12 @@ Kshan is the phone's widget app (it replaced the RahiOS launcher). It never goes
 
 | Job | Reads | Writes |
 |---|---|---|
-| `kshan_weather` | `logs/kshan/weather/location.md` (Kshan's last location), open-meteo (no key) | `logs/kshan/weather/weather.md`: place, lat/lon, now (temp, feels like, words, day/night, humidity), today's min/max/rain chance, the next 6 hours |
 | `kshan_events` | `logs/kshan/events.md` — drafts from the `e` command | new events in `data/event.md` |
 
-- **Weather:** reads Kshan's `location.md` (`lat`, `lon`, `place`, `reason`; never written by Kronos) and runs at start, hourly from 05:20 to 23:20 and about 10–20 s after that file changes. No network call while `weather.md` is under 50 minutes old and the location hasn't changed — a location sent with `reason: tap` always fetches. Options: `location_file`, `weather_file` (relative = in the vault), `hours` (6), `every` (60), fallback `lat`/`lon`/`place` for when `location.md` is missing or unreadable (from `.env`: `KRONOS_LAT`, `KRONOS_LON`, `KRONOS_PLACE`; unset → the run is skipped until Kshan writes a location), `timezone` (`auto` = the place's zone), `fail_hours` (6). If open-meteo is down the old file stays; only after 6 hours of failures one alert is sent. Each run logs one line: place, lat/lon, temperature and why it ran (startup / hourly / location changed).
 - **Event drafts:** read about 10–20 s after Kshan writes them (once the file has been unchanged for 10 s), and hourly at :17 as a backup. `e dentist fri 5pm` → *Dentist 17:00* on the coming Friday. Understood: `today`, `tomorrow`, weekdays (`fri`, `next fri`), `14 nov`, `nov 14 2027`, `15/12`, `2026-12-20`, `5pm`, `9:30am`, `17:00`, `noon`. No date → the day you typed it. Each draft is imported once (id `kshan-<when it was typed>`); drafts older than `max_age_days` (30) are ignored. Kronos never edits the drafts file.
 - **Paths** (all in `kronos.yml`): `phone_inbox`, `kshan_events`. (The old RahiOS fallback `kshan_events_old` is no longer set; it is still read if you add it.)
 
-Try: `docker exec kronos kronos run kshan_weather --dry-run` · `docker exec kronos kronos run kshan_events --dry-run`.
+Try: `docker exec kronos kronos run kshan_events --dry-run`.
 
 ---
 
@@ -366,7 +363,6 @@ docker exec kronos kronos run watch_rewards --dry-run
    | `KRONOS_BACKUP_PASSWORD` | Locks those archives; at least 7 characters, in single quotes |
    | `PUID`, `PGID` | Owner of the files Kronos writes (`id -u`, `id -g`) |
    | `TZ` | Time zone for the cron schedules and backup file names |
-   | `KRONOS_LAT`, `KRONOS_LON`, `KRONOS_PLACE` | Optional: `kshan_weather` fallback place when the phone's `location.md` is missing |
    | `KRONOS_CITY` | City for `watch_gold` (as the rate sites spell it) |
 
    Nothing host-specific or personal lives in the repo: `compose.yml` only references these variables, and `kronos.yml` uses container paths only. Personal job values reach `kronos.yml` as `${KRONOS_…}` (see [Configuration](#configuration)), so your `kronos.yml` can stay identical to the example. Compose refuses to start if a folder is unset. The host folders must be writable by `PUID:PGID`. `.env` can also be a symlink to a shared homelab `.env` that defines these names. The only secret in `.env` is `KRONOS_BACKUP_PASSWORD`; the Google token lives in `./config/` (gitignored).
@@ -565,7 +561,7 @@ kronos/
 │   ├── job/                    Register(), Ctx, logger, dry-run diff  ← the plug-in API
 │   ├── jobs/                   module "vault jobs": <name>.go + <name>_test.go each
 │   ├── backup/                 module "backup": notes_backup (vault → tar.gz), server_backup (settings and keys → locked tar.gz.age)
-│   ├── kshan/                  module "Kshan": kshan_weather, kshan_events (+ when.go: dates in draft text)
+│   ├── kshan/                  module "Kshan": kshan_events (+ when.go: dates in draft text)
 │   ├── watch/                  module "monitors": engine (watch.go, client.go) + one file per watch_<name>
 │   ├── natlas/                 jobs.md / runs.md for the Natlas tab
 │   ├── store/                  YAML records, atomic writes, PyYAML-safe values

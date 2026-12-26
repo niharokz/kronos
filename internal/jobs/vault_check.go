@@ -124,11 +124,6 @@ func scanVault(c *job.Ctx, vault string, exclude []string) (conflicts, unreadabl
 // vaultFiles are the data files to check, each with the parser its job uses.
 func vaultFiles(c *job.Ctx, vault string) []vaultFile {
 	in := func(rel string) string { return filepath.Join(vault, rel) }
-	weather, _ := c.Cfg.Job("kshan_weather")
-	phoneLocation := weather.String("location_file", "logs/kshan/weather/location.md") // kronos.yml: jobs.kshan_weather.options.location_file
-	if !filepath.IsAbs(phoneLocation) {
-		phoneLocation = in(phoneLocation)
-	}
 	events := func(p string) error { _, err := store.LoadRecords(p, "events", true); return err }
 	subscriptions := func(p string) error { _, err := loadSubscriptions(c, p); return err }
 	return []vaultFile{
@@ -140,7 +135,6 @@ func vaultFiles(c *job.Ctx, vault string) []vaultFile {
 		{in("data/bookmark.md"), validYAML, nil},
 		{filepath.Join(c.Path("natlas"), "runs.md"), listFile("runs"), nil},
 		{c.OptionalPath("kshan_events"), kshan.CheckDrafts, nil},
-		{phoneLocation, kshan.CheckLocation, nil},
 	}
 }
 

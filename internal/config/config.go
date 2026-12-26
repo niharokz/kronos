@@ -26,6 +26,7 @@ type Config struct {
 	Settings Settings
 	Natlas   Natlas
 	Jobs     []Job
+	Retired  []string // jobs in the file that Kronos no longer has (left out of Jobs)
 }
 
 // Natlas is the natlas: block — the Natlas "Kronos" tab (see internal/natlas).
@@ -142,6 +143,15 @@ func Path() string {
 	return DefaultPath
 }
 
+// retiredJobs were built in once. A kronos.yml that still lists one keeps working: the entry is left out
+// (Config.Retired), so an update needs no edit on the host first. One with its own command: is a normal job.
+var retiredJobs = map[string]string{
+	"kshan_weather": "Kshan asks for the weather itself since 0.0.10",
+}
+
+// RetiredWhy says why a job in Config.Retired is gone.
+func RetiredWhy(name string) string { return retiredJobs[name] }
+
 // Parse parses kronos.yml contents (file is used in error messages).
 //
 // Values may use ${KRONOS_NAME} or ${KRONOS_NAME:-default}: they are replaced by that
@@ -215,6 +225,10 @@ func Parse(raw []byte, file string) (*Config, error) {
 		}
 		seen[name] = true
 		j.Name = name
+		if _, gone := retiredJobs[name]; gone && len(j.Command) == 0 {
+			cfg.Retired = append(cfg.Retired, name)
+			continue
+		}
 		if j.Schedule == "" {
 			return nil, fmt.Errorf("config %s: job %q has no schedule", file, name)
 		}
@@ -296,7 +310,7 @@ func clock(s string) (int, error) {
 var envRef = regexp.MustCompile(`\$\{(KRONOS_[A-Z0-9_]+)(?::-([^}]*))?\}`)
 
 // expandEnv replaces ${KRONOS_…} in every scalar value below n (mapping keys are left alone).
-// A plain (unquoted) scalar is re-typed after expansion, so ${KRONOS_LAT} → 12.5 is a number
+// A plain (unquoted) scalar is re-typed after expansion, so ${KRONOS_MAX} → 12.5 is a number
 // and an unset variable without a default is null (the job then uses its own default).
 func expandEnv(n *yaml.Node) {
 	switch n.Kind {

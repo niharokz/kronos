@@ -3,6 +3,14 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.3.0 - 2026-12-26
+
+Kronos no longer fetches the weather: the phone does it itself. Install Kshan 0.0.10 first, or its weather stands still.
+
+- **Removed: `kshan_weather`**, and with it `KRONOS_LAT`, `KRONOS_LON` and `KRONOS_PLACE` in `.env`. Kronos no longer reads or writes `logs/kshan/weather/`; that folder can be deleted.
+- Nothing to change before the update: a `kshan_weather` block still in `kronos.yml` is ignored, and `kronos check` says so.
+- `vault_check` no longer looks at the phone's `weather/location.md`.
+
 ## 1.2.10 - 2026-12-26
 
 Every night your passwords, keys and small settings are saved in one locked file in your Backups folder, for 30 days.
