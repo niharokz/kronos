@@ -34,7 +34,10 @@ import (
 
 func init() { job.Register("notes_backup", notesBackup) }
 
-const tmpSuffix = ".tmp"
+const (
+	tmpSuffix  = ".tmp"
+	archiveExt = ".tar.gz"
+)
 
 type stats struct {
 	files, dirs, links int
@@ -72,13 +75,13 @@ func notesBackup(c *job.Ctx) error {
 			return err
 		}
 		fmt.Fprintf(c.Out, "~ would write %s: %d files, %d folders, %s before compression\n", final, st.files, st.dirs, size(st.raw))
-		for _, old := range expired(dest, prefix, keep, c.Now, "") {
+		for _, old := range expired(dest, prefix, archiveExt, keep, c.Now, "") {
 			fmt.Fprintf(c.Out, "~ would delete %s (older than %d days)\n", old, keep)
 		}
 		return nil
 	}
 
-	removeStaleTmp(c, dest, prefix)
+	removeStaleTmp(c, dest, prefix, archiveExt)
 	started := time.Now()
 	tmp := filepath.Join(dest, "."+name+tmpSuffix)
 	st, err := writeArchive(c, tmp, src, skipDir, exclude)
@@ -106,7 +109,7 @@ func notesBackup(c *job.Ctx) error {
 		c.Log.Warn("Changed while reading, saved as far as it was: %s", p)
 	}
 	removed := 0
-	for _, old := range expired(dest, prefix, keep, c.Now, final) {
+	for _, old := range expired(dest, prefix, archiveExt, keep, c.Now, final) {
 		if err := os.Remove(old); err != nil {
 			c.Log.Warn("Old backup not deleted: %v", err)
 			continue
@@ -266,7 +269,12 @@ func verify(path string, want int) error {
 		return err
 	}
 	defer f.Close()
-	gz, err := gzip.NewReader(f)
+	return verifyStream(f, want)
+}
+
+// verifyStream is verify for an open (already decrypted) tar.gz.
+func verifyStream(r io.Reader, want int) error {
+	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return err
 	}
@@ -295,12 +303,12 @@ func verify(path string, want int) error {
 }
 
 // expired lists this prefix's archives older than keepDays (by mtime), oldest first, never keep.
-func expired(dir, prefix string, keepDays int, now time.Time, keep string) []string {
+func expired(dir, prefix, ext string, keepDays int, now time.Time, keep string) []string {
 	if keepDays <= 0 {
 		return nil
 	}
 	cutoff := now.Add(-time.Duration(keepDays) * 24 * time.Hour)
-	matches, _ := filepath.Glob(filepath.Join(dir, prefix+"_*.tar.gz"))
+	matches, _ := filepath.Glob(filepath.Join(dir, prefix+"_*"+ext))
 	sort.Strings(matches)
 	var old []string
 	for _, m := range matches {
@@ -316,8 +324,8 @@ func expired(dir, prefix string, keepDays int, now time.Time, keep string) []str
 }
 
 // removeStaleTmp deletes half-written archives left by a crash or a killed container.
-func removeStaleTmp(c *job.Ctx, dir, prefix string) {
-	matches, _ := filepath.Glob(filepath.Join(dir, "."+prefix+"_*.tar.gz"+tmpSuffix))
+func removeStaleTmp(c *job.Ctx, dir, prefix, ext string) {
+	matches, _ := filepath.Glob(filepath.Join(dir, "."+prefix+"_*"+ext+tmpSuffix))
 	for _, m := range matches {
 		if err := os.Remove(m); err == nil {
 			c.Log.Info("Removed unfinished %s", filepath.Base(m))

@@ -74,6 +74,7 @@ Listed in the order they run. "Natlas" is what the Natlas tab may start: **run**
 | `archive_rollover` | 1 Jan 03:45 | Moves loose archive files into a folder named after the previous year. | off |
 | `notes_backup` | daily 03:55 | The whole vault → one `notes_YYYYMMDD_HHMMSS.tar.gz` in the backups folder (`.env KRONOS_BACKUP`), read back and checked before it is kept; archives older than 30 days are deleted after a good backup. | run |
 | `vault_check` | daily 03:58, after the backup | Looks for Syncthing conflict copies and for data files that are broken or missing; tells you their names (see [Vault check](#vault-check)). Only reads the vault. | run |
+| `server_backup` | daily 04:01 | `.env` files, passwords, keys and small settings of the server → one file locked with a password, opened once before it is kept; older than 30 days are deleted (see [Server backup](#server-backup)). | run |
 | `nimo_briefing` | daily 05:40 | Sends the agenda as a *briefing* — the bot posts it and adds an AI commentary. | run |
 | `weekly_digest` | Sunday 09:15 | One Telegram message about the week's failed runs, by job (see [Weekly digest](#weekly-digest)). Only reads the Kronos logs. | run |
 | `watch_rewards` | 09:40, 15:40, 21:40 | Monitor: new items and points changes in the public Microsoft Rewards (India) catalog. | run |
@@ -194,6 +195,27 @@ Problems give one Telegram message and one card in the phone's inbox, with file 
 | `location_file` | `data/location.md` | the saved-places file (Kshan and Natlas own it) |
 
 Try: `docker exec kronos kronos run vault_check --dry-run`.
+
+---
+
+## Server backup
+
+`server_backup` saves what is in no Git project and no notes folder: `.env` files, passwords, keys and small settings. Every night at 04:01 it writes `server_YYYYMMDD_HHMMSS.tar.gz.age` into the folder `KRONOS_SERVER_BACKUP`: a tar.gz locked with `KRONOS_BACKUP_PASSWORD` in the open format [age](https://age-encryption.org). That folder may be a synced one.
+
+- **Open it:** `age -d server_….tar.gz.age | tar -xz -C <empty folder>`. `HOW-TO-OPEN.md` beside the files says so too, also for Windows.
+- **`README.md` inside** lists what is in it, what could not be saved, and how to build a new server from it.
+- **Keep the password in another place too.** The `.env` with the password is inside the locked file. A new password locks new files only.
+- **Something could not be saved** (no permission, too large, not found), or the file is over 1 MB: one Telegram message when that list changes, a warning in the log every night. An empty or short password fails the job.
+- Kronos mounts these folders read-only. Script jobs do not get the password.
+
+| Option | Default | |
+|---|---|---|
+| `include` | `["*"]` | paths below `paths.server`, `*` within one folder name |
+| `exclude` | `[]` | names or paths to leave out |
+| `max_file_kb`, `max_kb` | `300`, `1024` | a larger file is left out and reported; a larger archive is kept and reported |
+| `prefix`, `keep_days` | `server`, `30` | file name; days kept |
+
+Try: `docker exec kronos kronos run server_backup --dry-run`.
 
 ---
 
@@ -339,12 +361,15 @@ docker exec kronos kronos run watch_rewards --dry-run
    | `DATA_PATH` | Base data folder on the host (optional; only used to build the paths below) |
    | `NOTE_PATH` | Host folder of the notes vault, e.g. `${DATA_PATH}/notes` → mounted at `/data/notes` |
    | `KRONOS_BACKUP` | Host folder for `notes_backup`'s archives → mounted at `/data/backups` (keep it outside `NOTE_PATH`) |
+   | `KRONOS_SERVER_BACKUP` | Host folder for `server_backup`'s locked archives → `/data/server-backups` |
+   | `KRONOS_SAVE_DOCKER`, `KRONOS_SAVE_STATE` | Host folders `server_backup` reads: one folder per service, and what services remember |
+   | `KRONOS_BACKUP_PASSWORD` | Locks those archives; at least 7 characters, in single quotes |
    | `PUID`, `PGID` | Owner of the files Kronos writes (`id -u`, `id -g`) |
    | `TZ` | Time zone for the cron schedules and backup file names |
    | `KRONOS_LAT`, `KRONOS_LON`, `KRONOS_PLACE` | Optional: `kshan_weather` fallback place when the phone's `location.md` is missing |
    | `KRONOS_CITY` | City for `watch_gold` (as the rate sites spell it) |
 
-   Nothing host-specific or personal lives in the repo: `compose.yml` only references these variables, and `kronos.yml` uses container paths only. Personal job values reach `kronos.yml` as `${KRONOS_…}` (see [Configuration](#configuration)), so your `kronos.yml` can stay identical to the example. Compose refuses to start if `NOTE_PATH` or `KRONOS_BACKUP` is unset. The host folders must be writable by `PUID:PGID`. `.env` can also be a symlink to a shared homelab `.env` that defines these names. No secrets go in `.env`; the only secret, the Google token, lives in `./config/` (gitignored).
+   Nothing host-specific or personal lives in the repo: `compose.yml` only references these variables, and `kronos.yml` uses container paths only. Personal job values reach `kronos.yml` as `${KRONOS_…}` (see [Configuration](#configuration)), so your `kronos.yml` can stay identical to the example. Compose refuses to start if a folder is unset. The host folders must be writable by `PUID:PGID`. `.env` can also be a symlink to a shared homelab `.env` that defines these names. The only secret in `.env` is `KRONOS_BACKUP_PASSWORD`; the Google token lives in `./config/` (gitignored).
 
 3. **Telegram (optional).** Kronos writes messages into `paths.outbox`; a bot that reads that folder sends them. With Omnimo, set its `outbox.dir` to the same folder. Without a bot, messages simply stay in the folder.
 
@@ -539,7 +564,7 @@ kronos/
 │   ├── scheduler/              cron, startup, daemons, watches, catch-up, timeouts, alerts, run requests, hooks
 │   ├── job/                    Register(), Ctx, logger, dry-run diff  ← the plug-in API
 │   ├── jobs/                   module "vault jobs": <name>.go + <name>_test.go each
-│   ├── backup/                 module "backup": notes_backup (vault → tar.gz, verified, retention)
+│   ├── backup/                 module "backup": notes_backup (vault → tar.gz), server_backup (settings and keys → locked tar.gz.age)
 │   ├── kshan/                  module "Kshan": kshan_weather, kshan_events (+ when.go: dates in draft text)
 │   ├── watch/                  module "monitors": engine (watch.go, client.go) + one file per watch_<name>
 │   ├── natlas/                 jobs.md / runs.md for the Natlas tab

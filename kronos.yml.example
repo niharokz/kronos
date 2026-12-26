@@ -28,11 +28,13 @@
 # no default → empty, and the job uses its own default. So this file holds no host paths,
 # places or secrets and stays identical to kronos.yml.example.
 
-# Paths: relative ones live in the vault; only vault, backups and google_token are absolute.
+# Paths: relative ones live in the vault; only the first five are absolute.
 # Every path is also given to script jobs as KRONOS_<NAME> (e.g. KRONOS_EVENTS).
 paths:
   vault: /data/notes                    # notes vault (compose: .env NOTE_PATH)
   backups: /data/backups                # notes_backup archives (compose: .env KRONOS_BACKUP)
+  server: /backup                       # host folders to save, read-only (compose: .env KRONOS_SAVE_*)
+  server_backups: /data/server-backups  # server_backup archives (compose: .env KRONOS_SERVER_BACKUP)
   google_token: /app/config/token.json  # calendar_sync OAuth token (./config, gitignored)
   logs: logs/kronos                     # kronos_YYYYMM.log, state.json, natlas_runs.json, runs_YYYYMM.md
   state: logs/kronos/state.json         # last run per job (catch-up, health)
@@ -79,7 +81,7 @@ jobs:
 #   02:15 inbox_archive     02:25 event_archive
 #   02:35 subscription_update → 02:45 arthik_subscriptions → 02:55 event_update
 #   03:15 calendar_sync (+ 13:15)  03:35 daily_update           03:45 archive_rollover (1 Jan)
-#   03:55 notes_backup → 03:58 vault_check (waits for the backup)
+#   03:55 notes_backup → 03:58 vault_check (waits for the backup)     04:01 server_backup
 #   05:40 nimo_briefing
 #   11:15 watch_gold        Mon 11:35 watch_domains      09:40 / 15:40 / 21:40 watch_rewards
 #   hourly lanes: :17 kshan_events (+ on change), :20 kshan_weather (05:20–23:20, + on change)
@@ -170,6 +172,28 @@ jobs:
     description: "After the backup: finds Syncthing conflict copies and data files that are broken or missing. Only reads; reports file names."
     natlas: run
     options: { exclude: [.trash], notify: [telegram, phone], location_file: data/location.md }
+
+  server_backup:              # locked with KRONOS_BACKUP_PASSWORD from .env; how to open: HOW-TO-OPEN.md beside the archives
+    schedule: "1 4 * * *"
+    title: Server backup
+    group: nightly
+    description: "Packs .env files, passwords, keys and small settings into one file locked with a password, opens it once to check it, deletes files older than 30 days."
+    options:
+      prefix: server
+      keep_days: 30
+      max_file_kb: 300        # larger files are left out and reported
+      max_kb: 1024            # a larger archive is kept, but reported
+      include:                # below paths.server
+        - docker/.env
+        - docker/*/.env
+        - docker/*/*compose*.y*ml
+        - docker/*/config*
+        - docker/*/conf
+        - docker/*/keys
+        - docker/*/Caddyfile
+        - docker/*/kronos.yml
+        - state
+      exclude: ["index-*", "*.db", "*.db-*", "*.log", "*.apk", .git, node_modules]
 
   # ── Morning ──
 

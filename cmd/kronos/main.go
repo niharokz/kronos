@@ -18,7 +18,7 @@ import (
 	_ "time/tzdata" // bundled zone data, so .env TZ works in a minimal image
 
 	plugin "gitlab.com/niharokz/kronos/integrations/natlas"
-	_ "gitlab.com/niharokz/kronos/internal/backup" // registers notes_backup
+	_ "gitlab.com/niharokz/kronos/internal/backup" // registers notes_backup, server_backup
 	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/job"
 	_ "gitlab.com/niharokz/kronos/internal/jobs"  // registers the vault jobs

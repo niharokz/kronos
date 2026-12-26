@@ -3,6 +3,16 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.2.10 - 2026-12-26
+
+Every night your passwords, keys and small settings are saved in one locked file in your Backups folder, for 30 days.
+
+- **New: `server_backup`** (daily 04:01): `.env` files, keys and small settings go into one `.tar.gz.age`, locked with a password, opened and read back before it is kept. `README.md` inside explains the content and how to restore; `HOW-TO-OPEN.md` lies beside the files.
+- What could not be saved, or a file over 1 MB, gives one Telegram message when that list changes.
+- **New in `.env`, needed before the update:** `KRONOS_SERVER_BACKUP`, `KRONOS_SAVE_DOCKER`, `KRONOS_SAVE_STATE`, `KRONOS_BACKUP_PASSWORD` (at least 7 characters, in single quotes).
+- Kronos can now read those two folders, read-only. Script jobs do not get the password.
+- New library: `filippo.io/age`.
+
 ## 1.2.9 - 2026-12-25
 
 - **New: `weekly_digest`** (Sundays 09:15): one Telegram notice with the failed runs of the last 7 days, by job: how often, the last failure and its error, and whether the job is `still failing` or `ok since`. A week without failures says so. It reads the monthly Kronos logs and changes no data file; no phone card, no options.

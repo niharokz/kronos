@@ -102,8 +102,10 @@ func (c *Config) NatlasMode(j Job) string {
 // defaultPaths are used for any key missing from paths: in kronos.yml. A relative path is
 // resolved under vault (the notes vault mount); the host folders come from .env via compose.yml.
 var defaultPaths = map[string]string{
-	"vault":          "/data/notes",   // notes vault root (every relative path below lives here)
-	"backups":        "/data/backups", // .env KRONOS_BACKUP is mounted here (notes_backup)
+	"vault":          "/data/notes",          // notes vault root (every relative path below lives here)
+	"backups":        "/data/backups",        // .env KRONOS_BACKUP is mounted here (notes_backup)
+	"server":         "/backup",              // read-only copies of host folders, one folder each (server_backup)
+	"server_backups": "/data/server-backups", // .env KRONOS_SERVER_BACKUP is mounted here (server_backup)
 	"google_token":   "/app/config/token.json",
 	"logs":           "logs/kronos",
 	"state":          "logs/kronos/state.json",

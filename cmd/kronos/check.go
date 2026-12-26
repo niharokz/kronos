@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	plugin "gitlab.com/niharokz/kronos/integrations/natlas"
+	"gitlab.com/niharokz/kronos/internal/backup"
 	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/job"
 	"gitlab.com/niharokz/kronos/internal/natlas"
@@ -84,6 +85,12 @@ func check(cfg *config.Config, out io.Writer) int {
 	checkDir("outbox", false)
 	if j, ok := cfg.Job("notes_backup"); ok && j.IsEnabled() {
 		checkDir("backups", true)
+	}
+	if j, ok := cfg.Job("server_backup"); ok && j.IsEnabled() {
+		checkDir("server_backups", true)
+		if err := backup.CheckPassword(os.Getenv(backup.PasswordEnv)); err != nil {
+			say("FAIL", "server_backup: %v", err)
+		}
 	}
 	if j, ok := cfg.Job("calendar_sync"); ok && j.IsEnabled() {
 		if _, err := os.Stat(cfg.Paths["google_token"]); err != nil {

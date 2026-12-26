@@ -2,7 +2,6 @@
 .git
 .gitignore
 .gitattributes
-.gitlab-ci.yml
 .env
 .env.*
 kronos.yml

@@ -2,7 +2,7 @@
 
 > Complete reference for the code: every file, job, data contract and rule, and (§14) every function.
 > Share this file (plus only the files being changed) instead of the full source.
-> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-25 (v1.2.9: `weekly_digest`).
+> Contains no secret values, host paths or personal places. Last reviewed: 2026-12-26 (v1.2.10: `server_backup`).
 
 ---
 
@@ -31,7 +31,7 @@ Kronos is a small core plus four job modules and one integration. A module is on
 | Module | Package | Jobs | Data | External calls |
 |---|---|---|---|---|
 | **Vault jobs** | `internal/jobs` | `restarted`, `inbox_archive`, `event_archive`, `subscription_update`, `arthik_subscriptions`, `event_update`, `calendar_sync`, `daily_update`, `archive_rollover`, `vault_check`, `nimo_briefing`, `weekly_digest` | `data/`, `inbox/`, `archive/`; reads `logs/kronos/` | Google Calendar API only |
-| **Backup** | `internal/backup` | `notes_backup` | reads the vault, writes `/data/backups` (`.env KRONOS_BACKUP`) | none |
+| **Backup** | `internal/backup` | `notes_backup`, `server_backup` | reads the vault and `/backup` (read-only), writes `/data/backups` and `/data/server-backups` | none |
 | **Kshan** | `internal/kshan` | `kshan_weather`, `kshan_events` | `logs/kshan/weather/`, `logs/kshan/events.md` → `data/event.md` | api.open-meteo.com |
 | **Monitors** | `internal/watch` | `watch_rewards`, `watch_gold`, `watch_domains` | `logs/watch` | the watched sites |
 | **Natlas bridge** (not jobs) | `internal/natlas` + `integrations/natlas` | — | `data/kronos/jobs.md`, `runs.md`, `plugin.yml`; `logs/kronos/natlas_runs.json`, `runs_YYYYMM.md` | none |
@@ -46,12 +46,11 @@ Remove a module: delete its folder, its import in `main.go` (and `registry_test.
 
 ```
 VERSION                      X.Y.Z — the one version (binary `kronos version`, jobs.md `kronos:`)
-CHANGELOG.md                 changes per version (CI checks VERSION has a section)
-.env.example                 template for .env: NOTE_PATH, KRONOS_BACKUP, PUID, PGID, TZ, KRONOS_LAT/LON/PLACE, KRONOS_CITY (no secrets)
+CHANGELOG.md                 changes per version (the checks want a section for VERSION)
+.env.example                 template for .env: NOTE_PATH, KRONOS_BACKUP, PUID, PGID, TZ, KRONOS_LAT/LON/PLACE, KRONOS_CITY, KRONOS_SERVER_BACKUP, KRONOS_SAVE_DOCKER/STATE, KRONOS_BACKUP_PASSWORD (empty)
 compose.yml                  one service `kronos`, image kronos:local, no ports; mounts, hardening; host values from .env
 Dockerfile                   golang:1.27-alpine build (vet + test + build, version from VERSION) → alpine:3.20 + ca-certificates + tzdata, USER 1000
 kronos.yml.example           every job in run order with title, group, Natlas mode, every option default (copy to kronos.yml, gitignored)
-.gitlab-ci.yml               gofmt, go mod verify, vet, test, VERSION ↔ CHANGELOG, tools/check-public.sh, build
 .gitignore / .dockerignore   secrets, personal config, .public-deny, patches, build output, editor clutter
 .gitattributes               LF line endings in the repo
 LICENSE                      MIT
@@ -119,9 +118,9 @@ internal/jobs/               module "vault jobs" — one file per job (+ its _te
   vault_check.go             conflict copies, broken or missing data files → notice + phone card (§6.8)
   weekly_digest.go           failed runs of the last 7 days, from the monthly logs → notice (§6.13)
   jobs_test.go               shared test helpers (TestMain fixes the zone; testCtx, put, eventByID)
-  registry_test.go           registered jobs (all modules) == jobs in kronos.yml.example; the 18 jobs, their schedules and groups
+  registry_test.go           registered jobs (all modules) == jobs in kronos.yml.example; the 19 jobs, their schedules and groups
 
-internal/backup/             module "backup" (§6.11): doc.go, backup.go (notes_backup), backup_test.go
+internal/backup/             module "backup" (§6.11): doc.go, backup.go (notes_backup), server.go and server_docs.go (server_backup), backup_test.go, server_test.go
 
 internal/natlas/             the Natlas bridge (§6.12)
   doc.go                     file roles and the write rules
@@ -160,7 +159,7 @@ Dependencies: `gopkg.in/yaml.v3` (via its GitHub mirror — `replace` in go.mod)
 
 Rebuild after code changes (`docker compose up -d --build`); **restart after `kronos.yml` changes** (`docker compose restart kronos`); nothing for a new script. `.env` changes need `docker compose up -d`. Before a restart: `docker exec kronos kronos check`.
 
-CI (`.gitlab-ci.yml`): `gofmt -l` empty, `go mod verify`, `go vet`, `go test`, a CHANGELOG section for `VERSION`, `tools/check-public.sh`, build. Config parsing rejects unknown keys at the top level, under `settings:`, under `natlas:` and inside a job (`paths:` and `options:` stay free-form).
+Nothing runs on GitLab. The checks before a version goes live (relay-check, on the maintainer's server): `gofmt -l` empty, `go mod verify`, `go vet`, `go test`, a CHANGELOG section for `VERSION`, `tools/check-public.sh`, build. Config parsing rejects unknown keys at the top level, under `settings:`, under `natlas:` and inside a job (`paths:` and `options:` stay free-form).
 
 ### Default paths (`config.defaultPaths`; kronos.yml `paths:` overrides; relative = under `vault`)
 
@@ -168,6 +167,7 @@ CI (`.gitlab-ci.yml`): `gofmt -l` empty, `go mod verify`, `go vet`, `go test`, a
 |---|---|---|
 | `vault` | `/data/notes` (absolute, required) | every relative path; relative file options (`kshan_weather.location_file` …) |
 | `backups` | `/data/backups` | notes_backup (`.env KRONOS_BACKUP`) |
+| `server`, `server_backups` | `/backup`, `/data/server-backups` | server_backup (`.env KRONOS_SAVE_*`, `KRONOS_SERVER_BACKUP`) |
 | `google_token` | `/app/config/token.json` | calendar_sync |
 | `logs`, `state` | `logs/kronos`, `logs/kronos/state.json` | logger; scheduler (catch-up, health); natlas_runs.json and runs_YYYYMM.md live in logs |
 | `outbox` | `data/outbox` | Notify / alerts (= Omnimo `outbox.dir`) |
@@ -225,6 +225,7 @@ Every path is also exported to command jobs as `KRONOS_<KEY>`.
 | `archive_rollover` — Yearly archive rollover | nightly | 1 Jan 03:45 | Loose archive files → `archive/<last year>/` | **moves** files | off |
 | `notes_backup` — Notes backup | nightly | 03:55 | Whole vault → `notes_YYYYMMDD_HHMMSS.tar.gz`, read back before kept | **deletes** archives > 30 days (after a good backup) | run |
 | `vault_check` — Vault check | nightly | 03:58 | Conflict copies, broken or missing data files → one notice + one phone card, names only | outbox, phone inbox (no vault data) | run |
+| `server_backup` — Server backup | nightly | 04:01 | `.env` files, passwords, keys, small settings → `server_….tar.gz.age`, locked, opened once before kept | **deletes** archives > 30 days; outbox when the list of gaps changes | run |
 | `nimo_briefing` — Morning briefing | morning | 05:40 | Agenda → Omnimo briefing on Telegram | outbox | run |
 | `weekly_digest` — Weekly digest | monitors | Sunday 09:15 | Failed runs of the last 7 days, by job → one notice | outbox (no vault data) | run |
 | `watch_rewards` — Microsoft Rewards | monitors | 09:40, 15:40, 21:40 | New items / points changes in the public Rewards (India) catalog | `logs/watch`, outbox | run |
@@ -235,7 +236,7 @@ Every path is also exported to command jobs as `KRONOS_<KEY>`.
 
 ### 6.1 Schedule plan (container time, .env TZ)
 
-One worker runs jobs one at a time, so overlaps only queue; the plan keeps every slot free anyway. kronos.yml.example lists the jobs in run order: start, the day's jobs by time, then the hourly lanes. **No two jobs share a minute.** Lanes: **:17** `kshan_events` (+ on change), **:20** `kshan_weather` (05:20–23:20, + on change). Daily jobs use other minutes, 10 min or more apart, in dependency order; only `vault_check` follows the backup after 3 min and waits for it in the queue:
+One worker runs jobs one at a time, so overlaps only queue; the plan keeps every slot free anyway. kronos.yml.example lists the jobs in run order: start, the day's jobs by time, then the hourly lanes. **No two jobs share a minute.** Lanes: **:17** `kshan_events` (+ on change), **:20** `kshan_weather` (05:20–23:20, + on change). Daily jobs use other minutes, 10 min or more apart, in dependency order; only `vault_check` and `server_backup` follow the backup after 3 min each and wait for it in the queue:
 
 | Time | Job | Why there |
 |---|---|---|
@@ -250,6 +251,7 @@ One worker runs jobs one at a time, so overlaps only queue; the plan keeps every
 | 03:45 1 Jan | `archive_rollover` | |
 | 03:55 | `notes_backup` | after every vault job |
 | 03:58 | `vault_check` | after the backup (same queue, so never beside it) |
+| 04:01 | `server_backup` | last night job, before requests are taken again at 04:05 |
 | 05:40 | `nimo_briefing` | after daily_update |
 | Sunday 09:15 | `weekly_digest` | after the night's jobs, before the monitors |
 | 09:40, 15:40, 21:40 | `watch_rewards` (skip if busy) | three looks a day are enough |
@@ -272,6 +274,7 @@ Paths relative to the vault.
 | `daily_update` | events, subscriptions, `calendar.md`, `calendar-local.md` | `inbox/daily.md` | `upcoming_days` (7) |
 | `archive_rollover` | `archive/*` | `archive/<year-1>/` | — |
 | `notes_backup` | the whole vault | `<backups>/<prefix>_YYYYMMDD_HHMMSS.tar.gz` (0600), deletes its own old archives | `prefix` (notes), `keep_days` (30), `exclude` ([]) |
+| `server_backup` | `paths.server` (read-only), `KRONOS_BACKUP_PASSWORD`, `logs/kronos/server_backup_missing.txt` | `<server_backups>/<prefix>_YYYYMMDD_HHMMSS.tar.gz.age` (0600), `HOW-TO-OPEN.md`, the missing list, outbox notice; deletes its own old archives | `prefix` (server), `keep_days` (30), `include` (["*"]), `exclude` ([]), `max_file_kb` (300), `max_kb` (1024) |
 | `vault_check` | every folder (names), the files in §6.8 | outbox notice + phone inbox card when something is wrong | `exclude` ([]; kronos.yml.example: [.trash]), `notify` ([telegram, phone]), `location_file` (data/location.md) |
 | `nimo_briefing` | `inbox/daily.md` | outbox briefing | — |
 | `weekly_digest` | `logs/kronos/kronos_YYYYMM.log` (one or two months) | outbox notice | — |
@@ -445,6 +448,14 @@ Numbers to 1 decimal (lat/lon as given, up to 6 decimals), codes as integers, ti
 
 The file name uses the container's TZ (Go's built-in zone data). Restore: `tar -xzf <file> -C <empty folder>`.
 
+**`server_backup`** — daily 04:01. Kronos gets the source folders read-only below `paths.server`, never a Docker socket.
+
+1. **Checks:** password of at least 7 characters (read from the environment, never an option, never logged, removed from the environment of script jobs; `kronos check` tests it too), target folder there, at least one file found.
+2. **Plan:** a first walk counts and tests what can be read, so `README.md` can stand first in the archive. `include` globs one path part per `*`; a plain path that is not there is a gap, a pattern may match nothing.
+3. **Write:** tar → gzip → age (passphrase, scrypt 2^16 = 64 MB of memory; age's default needs 256 MB, the container's limit) into a hidden .tmp (0600). A file without permission or over `max_file_kb` is a gap, not a failure. A link that leads outside is a gap unless a file of its target's name is saved (each service's `.env` → the shared one).
+4. **Verify:** opened with the password and read back fully, then renamed. Retention as above, `HOW-TO-OPEN.md` written when it changed.
+5. **Gaps:** WARN each night; one notice when the list differs from `server_backup_missing.txt` in `paths.logs` (names only), also when all is well again. An archive over `max_kb` counts as a gap.
+
 ---
 
 ### 6.12 Natlas bridge (`data/kronos/`, package `internal/natlas`)
@@ -511,8 +522,8 @@ Remove a job: delete its files and its example/kronos.yml entries; a job-only pa
 `go test ./...` (also in `docker build` and CI; `go test -race ./...` passes):
 
 - **core:** dates, store (error messages, round-trip order, PyStr/PyFloat/escape, UniquePath, PyYAML-safe Text/Lines), outbox, config (defaults, unknown keys, `${KRONOS_*}`, relative paths, natlas block, job modes), scheduler (outcomes, command env/exit/stderr/timeout, bad jobs alerted, catch-up order, Prev, watch debounce and put-off, own writes, one job at a time, skip_if_busy, run_at_start, Submit + hooks + dry-run rules, Tail), CLI test flags.
-- **jobs:** anchor drift, legacy normalisation, broken file never overwritten, dry run writes nothing, subscription event idempotency, calendar sync (fake Google), agenda from calendar.md and calendar-local.md, partial agenda, arthik drafts, briefing, restarted (reboot or not), vault_check (every problem kind, exclude, notify, dry run, names only, no vault file changes), weekly_digest (both messages, month end, one count per run, old and removed jobs, cut and redaction, missing data, dry run, logs written by the real scheduler), registry = kronos.yml.example, the 18-job schedule.
-- **backup:** real archive, retention, dry run, folders, unreadable file fails (needs a non-root user), helpers.
+- **jobs:** anchor drift, legacy normalisation, broken file never overwritten, dry run writes nothing, subscription event idempotency, calendar sync (fake Google), agenda from calendar.md and calendar-local.md, partial agenda, arthik drafts, briefing, restarted (reboot or not), vault_check (every problem kind, exclude, notify, dry run, names only, no vault file changes), weekly_digest (both messages, month end, one count per run, old and removed jobs, cut and redaction, missing data, dry run, logs written by the real scheduler), registry = kronos.yml.example, the 19-job schedule.
+- **backup:** real archive, retention, dry run, folders, unreadable file fails (needs a non-root user), helpers; server_backup: opened with the right and the wrong password, README, gaps told once, links, limits, retention, dry run, password rules.
 - **natlas:** contract round trip (Kronos fields filled, unknown keys/records/comments kept, log redacted), every refusal and expiry, busy and queue limits, nightly hold, parse failure never wipes (one alert), result re-applied after a stale overwrite (no second run), trimming to the monthly log, Syncthing conflict merge, restart recovery, jobs.md written only on change, Human, Redact, shipped plugin.yml = contract.
 - **kshan, watch:** as before (§6.9–6.10); weather without any location skips; gold needs a city.
 
@@ -578,6 +589,13 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `health` — reports each scheduled job: FAIL if its last run failed or a
 - `firstLine`
 - `notify`
+
+#### `internal/backup/server.go`, `server_docs.go`
+
+- `CheckPassword` — says what is wrong with the archive password, never the password itself.
+- `serverBackup` — the job; `serverPlan.walk` / `write` collect and lock; `verifyLocked` opens and reads all of it.
+- `reportMissing` — logs the gaps every night, sends them only when the list changed.
+- `serverReadme`, `howToOpen` — README.md in the archive, HOW-TO-OPEN.md beside it.
 
 #### `internal/backup/backup.go`
 

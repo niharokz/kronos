@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -87,7 +88,7 @@ func ExecuteWith(cfg *config.Config, j config.Job, o Options, out io.Writer) err
 // stderr in the message.
 func runCommand(ctx context.Context, cfg *config.Config, j config.Job, dryRun bool, out io.Writer, timeout time.Duration) error {
 	cmd := exec.CommandContext(ctx, j.Command[0], j.Command[1:]...)
-	cmd.Env = append(os.Environ(), commandEnv(cfg, j, dryRun)...)
+	cmd.Env = append(withoutPassword(os.Environ()), commandEnv(cfg, j, dryRun)...)
 	var stderr bytes.Buffer
 	shared := &lockedWriter{w: out} // stdout and stderr are copied by two goroutines
 	cmd.Stdout = shared
@@ -123,6 +124,11 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+// withoutPassword: scripts and commands never see the backup password.
+func withoutPassword(env []string) []string {
+	return slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, "KRONOS_BACKUP_PASSWORD=") })
 }
 
 func commandEnv(cfg *config.Config, j config.Job, dryRun bool) []string {

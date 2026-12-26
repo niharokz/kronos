@@ -13,10 +13,14 @@ services:
       KRONOS_LAT: ${KRONOS_LAT:-}                 # kshan_weather fallback place (kronos.yml ${KRONOS_LAT})
       KRONOS_LON: ${KRONOS_LON:-}
       KRONOS_PLACE: ${KRONOS_PLACE:-}
+      KRONOS_BACKUP_PASSWORD: ${KRONOS_BACKUP_PASSWORD}   # locks the server_backup archives
       KRONOS_CITY: ${KRONOS_CITY:-}               # watch_gold city
     volumes:
       - ${NOTE_PATH:?set NOTE_PATH in .env}:/data/notes
       - ${KRONOS_BACKUP:?set KRONOS_BACKUP in .env}:/data/backups
+      - ${KRONOS_SERVER_BACKUP:?set KRONOS_SERVER_BACKUP in .env}:/data/server-backups
+      - ${KRONOS_SAVE_DOCKER:?set KRONOS_SAVE_DOCKER in .env}:/backup/docker:ro   # read-only: server_backup
+      - ${KRONOS_SAVE_STATE:?set KRONOS_SAVE_STATE in .env}:/backup/state:ro
       - ./kronos.yml:/app/kronos.yml:ro
       - ./config:/app/config                      # Google token (rewritten on refresh)
       - ./scripts:/app/scripts:ro                 # script jobs
