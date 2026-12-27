@@ -75,6 +75,7 @@ func loadSubscriptions(c *job.Ctx, path string) ([]*yaml.Node, error) {
 	return subs, nil
 }
 
+// updateSubscriptions moves passed due dates on and makes an event for each one that is due.
 func updateSubscriptions(c *job.Ctx, subs []*yaml.Node, eventPath string) error {
 	events, err := store.LoadRecords(eventPath, "events", true)
 	if err != nil {

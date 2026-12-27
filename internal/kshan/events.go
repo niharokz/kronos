@@ -41,6 +41,7 @@ type draft struct {
 	Source  string
 }
 
+// kshanEvents takes the event drafts of the phone into the event file, each one once.
 func kshanEvents(c *job.Ctx) error {
 	var drafts []draft
 	for _, path := range []string{c.Path("kshan_events"), c.OptionalPath("kshan_events_old")} { // kronos.yml: paths.kshan_events(_old)

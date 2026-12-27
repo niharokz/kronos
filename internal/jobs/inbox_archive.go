@@ -17,6 +17,7 @@ import (
 
 func init() { job.Register("inbox_archive", inboxArchive) }
 
+// inboxArchive moves old notes of the inbox to the archive.
 func inboxArchive(c *job.Ctx) error {
 	inbox, archive := c.Path("inbox"), c.Path("archive") // kronos.yml: paths.inbox, paths.archive
 	if !isDir(inbox) {

@@ -46,6 +46,7 @@ type jobFailures struct {
 	failing bool      // the job's latest run failed
 }
 
+// weeklyDigest sends one message about the jobs that failed in the last 7 days.
 func weeklyDigest(c *job.Ctx) error {
 	from := c.Now.AddDate(0, 0, -7).Truncate(time.Second) // log times have whole seconds
 	week := from.Format("2 Jan") + " to " + c.Now.Format("2 Jan")

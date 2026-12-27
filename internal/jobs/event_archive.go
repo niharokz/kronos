@@ -18,6 +18,7 @@ import (
 
 func init() { job.Register("event_archive", eventArchive) }
 
+// eventArchive moves closed events that are old enough from the event file to its archive.
 func eventArchive(c *job.Ctx) error {
 	path, backup := c.Path("events"), c.Path("event_backup")          // kronos.yml: paths.events, paths.event_backup
 	cutoff := c.Today.AddDate(0, 0, -c.Int("archive_after_days", 30)) // kronos.yml: jobs.event_archive.options.archive_after_days

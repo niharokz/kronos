@@ -31,6 +31,7 @@ func init() { job.Register("arthik_subscriptions", arthikSubscriptions) }
 
 const arthikDraftsKey = "drafts"
 
+// arthikSubscriptions writes a draft for Arthik for each subscription that was due since the last run.
 func arthikSubscriptions(c *job.Ctx) error {
 	out := filepath.Join(c.Path("finance_inbox"), "kronos.md")                     // kronos.yml: paths.finance_inbox
 	subs, err := store.LoadRecords(c.Path("subscriptions"), "subscriptions", true) // kronos.yml: paths.subscriptions

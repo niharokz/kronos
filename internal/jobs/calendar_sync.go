@@ -49,6 +49,7 @@ const (
 
 var calendarAPI = "https://www.googleapis.com/calendar/v3" // var so tests can point it at a fake server
 
+// calendarSync fetches the Google calendars and writes them to the calendar file.
 func calendarSync(c *job.Ctx) error {
 	tokenPath := c.Path("google_token") // kronos.yml: paths.google_token (config/token.json, gitignored)
 	if _, err := os.Stat(tokenPath); err != nil {

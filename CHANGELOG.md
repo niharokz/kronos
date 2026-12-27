@@ -3,6 +3,14 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.3.2 - 2026-12-27
+
+Kronos is now on the same Docker network as your other apps, and its settings files look the same as theirs. The jobs are unchanged.
+
+- **Changed: network.** The container joins `homelab` (another name: `KRONOS_NETWORK` in `.env`) instead of a network of its own. It must exist: `docker network create homelab`. Still no open port.
+- `compose.yml`, `.env.example` and `Dockerfile`: a header with the date of the last change, and the same order and headings as the other apps.
+- Code: one line above each long function says what it does.
+
 ## 1.3.1 - 2026-12-26
 
 Every version now gets a release page on GitLab and GitHub, and the README starts with a quick start. The jobs are unchanged.

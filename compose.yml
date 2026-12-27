@@ -1,5 +1,16 @@
-# Kronos — the Nimory job scheduler. Host values come from .env (see .env.example);
-# nothing personal is in this file. No ports: Kronos only reads and writes files.
+#
+#       ███╗   ██╗██╗██╗  ██╗ █████╗ ██████╗ ███████╗
+#       ████╗  ██║██║██║  ██║██╔══██╗██╔══██╗██╔════╝
+#       ██╔██╗ ██║██║███████║███████║██████╔╝███████╗
+#       ██║╚██╗██║██║██╔══██║██╔══██║██╔══██╗╚════██║
+#       ██║ ╚████║██║██║  ██║██║  ██║██║  ██║███████║
+#       ╚═╝  ╚═══╝╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝
+#       DRAFTED BY [https://nih.ar] ON 24-12-2026
+#       SOURCE [compose.yml] LAST MODIFIED ON 27-12-2026
+#
+
+# Kronos: the job scheduler.
+# Every value of yours comes from .env (see .env.example).
 services:
   kronos:
     build: .
@@ -7,11 +18,15 @@ services:
     container_name: kronos
     restart: unless-stopped
     init: true
-    user: "${PUID:-1000}:${PGID:-1000}"
-    environment:                                  # only these reach the container
+    user: "${PUID:-1000}:${PGID:-1000}"      # files are written as you, not as root
+
+    # only these reach the container, so .env can be shared by all apps
+    environment:
       TZ: ${TZ:-UTC}
       KRONOS_BACKUP_PASSWORD: ${KRONOS_BACKUP_PASSWORD}   # locks the server_backup archives
       KRONOS_CITY: ${KRONOS_CITY:-}               # watch_gold city
+
+    # folders
     volumes:
       - ${NOTE_PATH:?set NOTE_PATH in .env}:/data/notes
       - ${KRONOS_BACKUP:?set KRONOS_BACKUP in .env}:/data/backups
@@ -21,13 +36,28 @@ services:
       - ./kronos.yml:/app/kronos.yml:ro
       - ./config:/app/config                      # Google token (rewritten on refresh)
       - ./scripts:/app/scripts:ro                 # script jobs
-    read_only: true
     tmpfs: ["/tmp:size=16m,mode=1777"]
+
+    # no open port: Kronos only reads and writes files. No health check: `kronos health` tells about the jobs, not about Kronos
+    networks: [homelab]
+
+    # limits
+    mem_limit: 256m
+    pids_limit: 256
+    stop_grace_period: 1m        # a running job finishes first
+
+    # locked down: fixed files, no rights of root
+    read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    pids_limit: 256
-    mem_limit: 256m
-    stop_grace_period: 1m                         # a running job finishes before the container stops
+
+    # log: 3 files of 10 MB
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+# one network for all apps, made once with: docker network create homelab
+networks:
+  homelab:
+    name: ${KRONOS_NETWORK:-homelab}
+    external: true

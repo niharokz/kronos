@@ -79,6 +79,7 @@ type serverStats struct {
 
 func (s *serverStats) entries() int { return s.files + s.dirs + s.links }
 
+// serverBackup packs settings and state of all services into one locked archive, with a README of what is inside.
 func serverBackup(c *job.Ctx) error {
 	dest := c.Path("server_backups") // kronos.yml: paths.server_backups (.env KRONOS_SERVER_BACKUP)
 	prefix := c.String("prefix", "server")
@@ -285,6 +286,7 @@ func (p serverPlan) walk(c *job.Ctx, tw *tar.Writer) (*serverStats, error) {
 	return st, nil
 }
 
+// walkOne goes through one folder: it counts the files, or writes them when there is an archive.
 func (p serverPlan) walkOne(c *job.Ctx, root string, tw *tar.Writer, st *serverStats, seen map[string]bool) error {
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if cerr := c.Err(); cerr != nil {

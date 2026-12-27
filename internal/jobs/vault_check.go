@@ -44,6 +44,7 @@ type vaultFile struct {
 	neededBy []string // jobs that fail or lose data without it; none = may be missing
 }
 
+// vaultCheck looks for sync conflicts and unreadable files in the vault.
 func vaultCheck(c *job.Ctx) error {
 	vault := c.Path("vault") // kronos.yml: paths.vault
 	if !isDir(vault) {

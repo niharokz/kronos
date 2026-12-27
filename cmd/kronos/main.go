@@ -50,6 +50,7 @@ Config: $KRONOS_CONFIG or /app/kronos.yml`
 
 var version = "dev" // set at build time: -ldflags "-X main.version=..."
 
+// main reads the command, loads kronos.yml when it is needed and runs it.
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)

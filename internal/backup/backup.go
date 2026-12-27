@@ -45,6 +45,7 @@ type stats struct {
 	vanished, changed  []string
 }
 
+// notesBackup packs the notes vault into one archive, checks it and removes the old ones.
 func notesBackup(c *job.Ctx) error {
 	src := c.Path("vault")    // kronos.yml: paths.vault
 	dest := c.Path("backups") // kronos.yml: paths.backups (.env KRONOS_BACKUP)

@@ -48,7 +48,7 @@ Remove a module: delete its folder, its import in `main.go` (and `registry_test.
 VERSION                      X.Y.Z — the one version (binary `kronos version`, jobs.md `kronos:`)
 CHANGELOG.md                 changes per version (the checks want a section for VERSION)
 .env.example                 template for .env: NOTE_PATH, KRONOS_BACKUP, PUID, PGID, TZ, KRONOS_CITY, KRONOS_SERVER_BACKUP, KRONOS_SAVE_DOCKER/STATE, KRONOS_BACKUP_PASSWORD (empty)
-compose.yml                  one service `kronos`, image kronos:local, no ports; mounts, hardening; host values from .env
+compose.yml                  one service `kronos`, image kronos:local, network `homelab` (`KRONOS_NETWORK`), no ports; mounts, hardening; host values from .env
 Dockerfile                   golang:1.27-alpine build (vet + test + build, version from VERSION) → alpine:3.20 + ca-certificates + tzdata, USER 1000
 kronos.yml.example           every job in run order with title, group, Natlas mode, every option default (copy to kronos.yml, gitignored)
 .gitignore / .dockerignore   secrets, personal config, .public-deny, patches, build output, editor clutter

@@ -78,6 +78,7 @@ func readList(c *job.Ctx, path, key string, problems *[]string) []*yaml.Node {
 	return out
 }
 
+// buildAgenda sorts events, subscriptions and calendar into overdue, today and upcoming.
 func buildAgenda(c *job.Ctx, problems *[]string) (overdue, dueToday, upcoming []string) {
 	today := c.Today
 	horizon := today.AddDate(0, 0, c.Int("upcoming_days", 7)) // kronos.yml: jobs.daily_update.options.upcoming_days

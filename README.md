@@ -17,6 +17,7 @@
 git clone https://gitlab.com/niharokz/kronos.git && cd kronos
 cp kronos.yml.example kronos.yml        # which jobs run, and when
 cp .env.example .env                    # host folders, user, time zone: fill them in
+docker network create homelab 2>/dev/null || true   # one network for all your apps (KRONOS_NETWORK for another name)
 docker compose up -d --build
 docker exec kronos kronos check         # says what is still missing
 ```
@@ -381,6 +382,7 @@ docker exec kronos kronos run watch_rewards --dry-run
    | `PUID`, `PGID` | Owner of the files Kronos writes (`id -u`, `id -g`) |
    | `TZ` | Time zone for the cron schedules and backup file names |
    | `KRONOS_CITY` | City for `watch_gold` (as the rate sites spell it) |
+   | `KRONOS_NETWORK` | The Docker network of your apps (`homelab`) |
 
    Nothing host-specific or personal lives in the repo: `compose.yml` only references these variables, and `kronos.yml` uses container paths only. Personal job values reach `kronos.yml` as `${KRONOS_…}` (see [Configuration](#configuration)), so your `kronos.yml` can stay identical to the example. Compose refuses to start if a folder is unset. The host folders must be writable by `PUID:PGID`. `.env` can also be a symlink to a shared homelab `.env` that defines these names. The only secret in `.env` is `KRONOS_BACKUP_PASSWORD`; the Google token lives in `./config/` (gitignored).
 
@@ -402,6 +404,7 @@ docker exec kronos kronos run watch_rewards --dry-run
 5. **Run**
 
    ```bash
+   docker network create homelab 2>/dev/null || true   # or name yours in KRONOS_NETWORK
    docker compose up -d --build
    docker exec kronos kronos check
    docker logs -f kronos
