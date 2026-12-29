@@ -33,6 +33,11 @@ var (
 
 func eventUpdate(c *job.Ctx) error {
 	path := c.Path("events") // kronos.yml: paths.events
+	unlock, err := c.Lock(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	events, err := store.LoadRecords(path, "events", true)
 	if err != nil {
 		return err

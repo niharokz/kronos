@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"gitlab.com/niharokz/kronos/internal/filelock"
 )
 
 const eventMD = "updated: '2026-11-12 02:55:00'\n\nevents:\n- id: e1\n  title: Old\n  date: '2026-11-01'\n  status: open\n  frequency: none\n  priority: medium\n"
@@ -87,5 +90,31 @@ func TestKshanEventsNoFallback(t *testing.T) {
 	_ = kshanEvents(c)
 	if b, _ := os.ReadFile(filepath.Join(vault, "data", "event.md")); strings.Contains(string(b), "r1") {
 		t.Error("fallback read although disabled")
+	}
+}
+
+// Omnimo changes event.md while the job wants to: the job waits, and both changes are in the file.
+func TestKshanEventsWaitsForOmnimo(t *testing.T) {
+	c, dir, out := testCtx(t, "kshan_events", nil, false)
+	path := filepath.Join(dir, "vault", "data", "event.md")
+	put(t, path, eventMD)
+	put(t, filepath.Join(dir, "vault", "logs", "kshan", "events.md"), "drafts:\n- text: dentist fri 5pm\n  created: '2026-11-12 19:30:00'\n")
+	unlock, err := filelock.Lock(path+".lock", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		_ = os.WriteFile(path, []byte(eventMD+"- id: e2\n  title: From Omnimo\n  date: '2026-11-20'\n  status: open\n  frequency: none\n  priority: medium\n"), 0o644)
+		unlock()
+	}()
+	if err := kshanEvents(c); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	raw, _ := os.ReadFile(path)
+	for _, want := range []string{"id: e2\n", "id: kshan-20261112-193000\n"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("lost %q:\n%s", want, raw)
+		}
 	}
 }

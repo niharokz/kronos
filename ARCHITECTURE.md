@@ -49,7 +49,7 @@ VERSION                      X.Y.Z — the one version (binary `kronos version`,
 CHANGELOG.md                 changes per version (the checks want a section for VERSION)
 .env.example                 template for .env: NOTE_PATH, KRONOS_BACKUP, PUID, PGID, TZ, KRONOS_CITY, KRONOS_SERVER_BACKUP, KRONOS_SAVE_DOCKER/STATE, KRONOS_BACKUP_PASSWORD (empty)
 compose.yml                  one service `kronos`, image kronos:local, network `homelab` (`KRONOS_NETWORK`), no ports; mounts, hardening; host values from .env
-Dockerfile                   golang:1.27-alpine build (vet + test + build, version from VERSION) → alpine:3.20 + ca-certificates + tzdata, USER 1000
+Dockerfile                   golang:1.27-alpine build (vet + test + build, version from VERSION) → alpine:3.23 + ca-certificates + tzdata, USER 1000
 kronos.yml.example           every job in run order with title, group, Natlas mode, every option default (copy to kronos.yml, gitignored)
 .gitignore / .dockerignore   secrets, personal config, .public-deny, patches, build output, editor clutter
 .gitattributes               LF line endings in the repo
@@ -90,6 +90,8 @@ internal/job/
                              Path/OptionalPath/VaultFile, options, Notify, PhoneInbox, WriteFile/AppendFile/Move/Remove/MkdirAll (dry-run aware)
   log.go                     Logger: "[ts] [LEVEL] [job] msg" to stdout + logs/kronos/kronos_YYYYMM.log
   diff.go                    unified-style diff printed by dry runs
+
+internal/filelock/             flock on `<file>.lock`, the same file as in Omnimo: held by every job that changes event.md
 
 internal/store/
   yaml.go                    records engine on yaml.Node: LoadMapping/ParseMapping/LoadRecords/RecordList/RecordsYAML/Encode,
@@ -146,7 +148,7 @@ Dependencies: `gopkg.in/yaml.v3` (via its GitHub mirror — `replace` in go.mod)
 
 | Item | Value |
 |---|---|
-| Image | `kronos:local`, multi-stage: `golang:1.27-alpine` (runs `go vet` + `go test`) → `alpine:3.20` + `ca-certificates` + `tzdata`; static binary `/app/kronos` (~8 MB), on `PATH`; version from `VERSION` |
+| Image | `kronos:local`, multi-stage: `golang:1.27-alpine` (runs `go vet` + `go test`) → `alpine:3.23` + `ca-certificates` + `tzdata`; static binary `/app/kronos` (~8 MB), on `PATH`; version from `VERSION` |
 | Command | `kronos serve` |
 | User / hardening | `.env` `PUID:PGID` (image default `USER 1000:1000`), `init: true`, `read_only: true` + tmpfs `/tmp` (16 MB), `cap_drop: [ALL]`, `no-new-privileges`, `pids_limit: 256`, `mem_limit: 256m`, `stop_grace_period: 1m` |
 | TZ | `.env` `TZ` (default UTC); zone data compiled in (`time/tzdata`) |
@@ -658,6 +660,7 @@ Every function and method, by file (non-test), with its one-line comment. Genera
 - `Ctx.PhoneInbox` — drops one message into the phone's inbox (frontmatter title/from/date), for Kshan's Inbox widget.
 - `titleSuffix`
 - `Ctx.WriteFile` — atomically replaces path. In a dry run it prints a diff instead.
+- `Ctx.Lock` — keeps the other programs (Omnimo, Natlas) from changing path until unlock is called.
 - `Ctx.AppendFile` — appends text to path (created if missing).
 - `Ctx.Move` — renames src to dst, falling back to copy+delete across filesystems.
 - `Ctx.Remove` — deletes a file.

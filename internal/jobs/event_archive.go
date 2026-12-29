@@ -23,6 +23,11 @@ func eventArchive(c *job.Ctx) error {
 	path, backup := c.Path("events"), c.Path("event_backup")          // kronos.yml: paths.events, paths.event_backup
 	cutoff := c.Today.AddDate(0, 0, -c.Int("archive_after_days", 30)) // kronos.yml: jobs.event_archive.options.archive_after_days
 
+	unlock, err := c.Lock(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	events, err := store.LoadRecords(path, "events", true)
 	if err != nil {
 		return err

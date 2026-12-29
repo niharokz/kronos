@@ -67,6 +67,11 @@ func kshanEvents(c *job.Ctx) error {
 	}
 
 	eventPath := c.Path("events") // kronos.yml: paths.events
+	unlock, err := c.Lock(eventPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	events, err := store.LoadRecords(eventPath, "events", true)
 	if err != nil {
 		return err // never treat a broken event.md as empty

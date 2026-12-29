@@ -1,4 +1,16 @@
 #!/bin/sh
+
+#
+#       ███╗   ██╗██╗██╗  ██╗ █████╗ ██████╗ ███████╗
+#       ████╗  ██║██║██║  ██║██╔══██╗██╔══██╗██╔════╝
+#       ██╔██╗ ██║██║███████║███████║██████╔╝███████╗
+#       ██║╚██╗██║██║██╔══██║██╔══██║██╔══██╗╚════██║
+#       ██║ ╚████║██║██║  ██║██║  ██║██║  ██║███████║
+#       ╚═╝  ╚═══╝╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝
+#       DRAFTED BY [https://nih.ar] ON 24-12-2026
+#       SOURCE [check-public.sh] LAST MODIFIED ON 29-12-2026
+#
+
 # Fails if the repo would publish something private: tracked secrets or personal config,
 # host paths, keys or tokens. Extra words to block (your city, coordinates, domains) go one
 # per line in .public-deny (gitignored). Run before pushing; the checks before a version goes live run it too.

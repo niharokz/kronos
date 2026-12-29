@@ -6,7 +6,7 @@
 #       ██║ ╚████║██║██║  ██║██║  ██║██║  ██║███████║
 #       ╚═╝  ╚═══╝╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝
 #       DRAFTED BY [https://nih.ar] ON 06-10-2026
-#       SOURCE [Dockerfile] LAST MODIFIED ON 27-12-2026
+#       SOURCE [Dockerfile] LAST MODIFIED ON 29-12-2026
 #
 
 # ── Build ────────────────────────────────────────────────────────────────
@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 go vet ./... \
 # ── Run ──────────────────────────────────────────────────────────────────
 # Alpine (not scratch) so script jobs have /bin/sh and basic tools.
 # Add packages your scripts need here, e.g.: RUN apk add --no-cache python3
-FROM alpine:3.20
+FROM alpine:3.23
 LABEL org.opencontainers.image.title="kronos" \
       org.opencontainers.image.description="Small modular job scheduler for a self-hosted notes vault" \
       org.opencontainers.image.licenses="MIT"

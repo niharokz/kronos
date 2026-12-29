@@ -3,6 +3,13 @@
 Kronos versions. `VERSION` is the one version source; CI checks that it has a section here.
 Versions before 1.2.5 are in the table at the end.
 
+## 1.3.3 - 2026-12-29
+
+An event that you add while Kronos works on the list can no longer get lost.
+
+- **Fixed:** `event_update`, `event_archive`, `subscription_update` and `kshan_events` take the lock `event.md.lock` before they change the event file, as Omnimo does. Before, two programs that wrote at the same moment could lose one of the changes. A job waits up to 20 seconds, then it fails and says so.
+- **Changed:** the image is built on Alpine 3.23. Alpine 3.20 gets no security fixes any more.
+
 ## 1.3.2 - 2026-12-27
 
 Kronos is now on the same Docker network as your other apps, and its settings files look the same as theirs. The jobs are unchanged.

@@ -39,6 +39,7 @@ import (
 
 	"gitlab.com/niharokz/kronos/internal/config"
 	"gitlab.com/niharokz/kronos/internal/dates"
+	"gitlab.com/niharokz/kronos/internal/filelock"
 	"gitlab.com/niharokz/kronos/internal/outbox"
 	"gitlab.com/niharokz/kronos/internal/store"
 )
@@ -209,6 +210,17 @@ func (c *Ctx) WriteFile(path string, data []byte) error {
 	}
 	return store.AtomicWrite(path, data)
 }
+
+// Lock keeps the other programs (Omnimo, Natlas) from changing path until unlock is called: read, change and write in between.
+func (c *Ctx) Lock(path string) (unlock func(), err error) {
+	if c.DryRun {
+		return func() {}, nil
+	}
+	return filelock.Lock(path+".lock", lockWait)
+}
+
+// lockWait is far longer than any program needs for one change.
+const lockWait = 20 * time.Second
 
 // AppendFile appends text to path (created if missing).
 func (c *Ctx) AppendFile(path, text string) error {
